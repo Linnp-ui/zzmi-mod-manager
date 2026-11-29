@@ -40,7 +40,9 @@ COLORS = {
     "bg": "#f5f6f8",
     "surface": "#ffffff",
     "border": "#e5e7eb",
-    "group_bg": "#eef1f5",
+    "heading_bg": "#eef1f5",
+    "group_bg": "#dbeafe",
+    "group_text": "#1d4ed8",
     "text": "#1f2937",
     "muted": "#6b7280",
     "accent": "#2563eb",
@@ -74,7 +76,7 @@ def _configure_styles(style) -> None:
     style.configure("Treeview", background=COLORS["surface"],
                     fieldbackground=COLORS["surface"], foreground=COLORS["text"],
                     font=FONT_BODY, rowheight=24, borderwidth=0)
-    style.configure("Treeview.Heading", background=COLORS["group_bg"],
+    style.configure("Treeview.Heading", background=COLORS["heading_bg"],
                     foreground=COLORS["muted"], font=FONT_SMALL, relief="flat")
     style.configure("Vertical.TScrollbar", background=COLORS["border"],
                     troughcolor=COLORS["bg"])
@@ -682,7 +684,7 @@ class ModManagerGUI:
         self.mod_tree.column("#0", width=240, minwidth=160, stretch=True)
         self.mod_tree.column("char", width=90, minwidth=70, stretch=False, anchor="e")
         self.mod_tree.tag_configure("group", background=COLORS["group_bg"],
-                                    foreground=COLORS["muted"], font=FONT_TITLE)
+                                    foreground=COLORS["group_text"], font=FONT_TITLE)
         self.mod_tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
         scrollbar = ttk.Scrollbar(list_frame, orient=tk.VERTICAL,

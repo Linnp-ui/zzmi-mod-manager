@@ -16,6 +16,13 @@ class ThemeTest(unittest.TestCase):
         self.assertEqual(gui.FONT_BODY, ("Segoe UI", 10))
         self.assertEqual(gui.FONT_MONO, ("Consolas", 10))
 
+    def test_group_header_is_visually_distinct_from_mod_rows(self):
+        self.assertEqual(gui.COLORS["heading_bg"], "#eef1f5")
+        self.assertEqual(gui.COLORS["group_bg"], "#dbeafe")
+        self.assertEqual(gui.COLORS["group_text"], "#1d4ed8")
+        self.assertNotEqual(gui.COLORS["group_bg"], gui.COLORS["surface"])
+        self.assertNotEqual(gui.COLORS["group_text"], gui.COLORS["text"])
+
     def test_configure_styles_uses_clam_and_accent_button(self):
         style = MagicMock()
         gui._configure_styles(style)
