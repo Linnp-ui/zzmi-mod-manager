@@ -692,6 +692,7 @@ class ModManagerGUI:
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
         self.mod_tree.config(yscrollcommand=scrollbar.set)
 
+        self.mod_tree.bind("<Button-1>", self._on_left_click)
         self.mod_tree.bind("<<TreeviewSelect>>", self._on_select)
         self.mod_tree.bind("<Double-Button-1>", self._on_double_click)
         self.mod_tree.bind("<Button-3>", self._on_right_click)
@@ -857,6 +858,13 @@ class ModManagerGUI:
             return
         self._set_favorite(self._menu_target, self._menu_target not in self.favorites)
 
+    def _on_left_click(self, event):
+        """组头不参与选择，避免点击高亮盖掉组头底色。"""
+        iid = self.mod_tree.identify_row(event.y)
+        if iid and not self.mod_row_name.get(iid):
+            return "break"
+        return None
+
     def _on_right_click(self, event):
         iid = self.mod_tree.identify_row(event.y)
         mod_name = self.mod_row_name.get(iid) if iid else None
@@ -961,6 +969,10 @@ class ModManagerGUI:
 
     def _on_select(self, event):
         """处理选择事件（仅mod行更新详情，分组标题忽略）"""
+        selection = self.mod_tree.selection()
+        if selection and not self.mod_row_name.get(selection[0]):
+            self.mod_tree.selection_remove(*selection)
+            return
         mod = self._get_selected_mod_or_none()
         if mod is not None:
             self.selected_mod = mod

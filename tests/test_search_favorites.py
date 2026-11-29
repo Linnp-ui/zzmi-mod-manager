@@ -207,6 +207,24 @@ class GuiWiringTest(unittest.TestCase):
         obj.context_menu.entryconfigure.assert_not_called()
         obj.context_menu.tk_popup.assert_not_called()
 
+    def test_left_click_group_header_breaks_selection(self):
+        obj = self.make_gui()
+        obj.mod_tree.identify_row.return_value = "group:Vivian"
+        self.assertEqual(obj._on_left_click(SimpleNamespace(y=5)), "break")
+
+    def test_left_click_mod_row_allows_selection(self):
+        obj = self.make_gui()
+        obj.mod_tree.identify_row.return_value = "DISABLED_foo"
+        obj.mod_row_name["DISABLED_foo"] = "DISABLED_foo"
+        self.assertIsNone(obj._on_left_click(SimpleNamespace(y=5)))
+
+    def test_select_group_header_clears_selection_without_detail_change(self):
+        obj = self.make_gui()
+        obj.mod_tree.selection.return_value = ("group:Vivian",)
+        obj._on_select(None)
+        obj.mod_tree.selection_remove.assert_called_once_with("group:Vivian")
+        obj._update_detail_panel.assert_not_called()
+
     def test_favorite_menu_toggles_already_favorite_mod(self):
         obj = self.make_gui()
         obj.favorites = {"foo"}
