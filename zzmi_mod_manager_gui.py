@@ -220,6 +220,7 @@ class Mod:
     def __init__(self, path: Path):
         self.path = path
         self.name = path.name
+        self.base_name = mod_base_name(self.name)
         self.is_enabled = not self.name.startswith("DISABLED")
         self.display_name = self._get_display_name()
         self.character = self._detect_character()
@@ -395,6 +396,34 @@ class Mod:
                     continue
             i += 1
         return entries
+
+
+def mod_base_name(name: str) -> str:
+    """禁用文件夹名 → 基础名（收藏键，与启用/禁用同名逻辑）"""
+    return name.replace("DISABLED", "").lstrip("_").strip()
+
+
+def mod_matches_query(mod, query: str) -> bool:
+    q = query.strip().lower()
+    if not q:
+        return True
+    return q in mod.display_name.lower() or q in mod.character.lower()
+
+
+def grouped_mods(mods: List[Mod], favorites: Set[str], query: str = "") -> List[Tuple[str, List[Mod]]]:
+    """返回 [(分组名, mods)]：★收藏在最前且不与角色组重复。"""
+    matched = [m for m in mods if mod_matches_query(m, query)]
+    starred = [m for m in matched if m.base_name in favorites]
+    rest = [m for m in matched if m.base_name not in favorites]
+    groups: Dict[str, List[Mod]] = {}
+    for mod in rest:
+        groups.setdefault(mod.character or "未分类/其他", []).append(mod)
+    result: List[Tuple[str, List[Mod]]] = []
+    if starred:
+        result.append(("★ 收藏", starred))
+    for char in sorted(groups, key=lambda c: (1 if c == "未分类/其他" else 0, c)):
+        result.append((char, groups[char]))
+    return result
 
 
 class ModManager:
