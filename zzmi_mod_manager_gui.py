@@ -641,11 +641,9 @@ class ModManagerGUI:
     def _create_widgets(self):
         """创建界面组件"""
         # 字体设置
-        self.list_font = ("SimSun", 14)
-        self.button_font = ("SimSun", 12)
-        self.status_font = ("SimSun", 12)
-        self.info_font = ("SimSun", 11)
-        self.title_font = ("SimSun", 13, "bold")
+        self.status_font = FONT_SMALL
+        self.info_font = FONT_BODY
+        self.title_font = FONT_TITLE
 
         # 主容器
         main_frame = ttk.Frame(self.root, padding=10)
@@ -655,8 +653,10 @@ class ModManagerGUI:
         toolbar = ttk.Frame(main_frame)
         toolbar.pack(fill=tk.X, pady=(0, 10))
 
-        ttk.Button(toolbar, text="刷新", command=self._refresh_list).pack(side=tk.LEFT, padx=2)
-        ttk.Button(toolbar, text="统计", command=self._show_stats).pack(side=tk.LEFT, padx=2)
+        ttk.Button(toolbar, text="↻ 刷新", style="Accent.TButton",
+                   command=self._refresh_list).pack(side=tk.LEFT, padx=2)
+        ttk.Button(toolbar, text="统计",
+                   command=self._show_stats).pack(side=tk.LEFT, padx=2)
 
         ttk.Label(toolbar, text="搜索").pack(side=tk.RIGHT, padx=2)
         self.search_var = tk.StringVar(value="")
@@ -711,7 +711,7 @@ class ModManagerGUI:
             font=self.info_font,
             width=40,
             height=12,
-            relief=tk.GROOVE,
+            bg=COLORS["surface"], highlightthickness=1, highlightbackground=COLORS["border"],
             anchor=tk.CENTER,
             justify=tk.CENTER,
             wraplength=320,
@@ -722,10 +722,14 @@ class ModManagerGUI:
         ttk.Label(detail_frame, textvariable=self.info_title_var, font=self.title_font).pack(anchor=tk.W)
 
         self.info_basic_var = tk.StringVar(value="")
-        ttk.Label(detail_frame, textvariable=self.info_basic_var, font=self.info_font, wraplength=360, justify=tk.LEFT).pack(anchor=tk.W, pady=(2, 8))
+        ttk.Label(detail_frame, textvariable=self.info_basic_var, font=self.info_font, foreground=COLORS["muted"], wraplength=360, justify=tk.LEFT).pack(anchor=tk.W, pady=(2, 8))
 
         ttk.Label(detail_frame, text="服饰/部件切换按键（仅展示）", font=self.title_font).pack(anchor=tk.W)
-        self.toggle_text = scrolledtext.ScrolledText(detail_frame, font=("Consolas", 14), wrap=tk.WORD, height=12)
+        self.toggle_text = scrolledtext.ScrolledText(
+            detail_frame, font=FONT_MONO, wrap=tk.WORD, height=12,
+            bg=COLORS["surface"], fg=COLORS["text"],
+            highlightthickness=1, highlightbackground=COLORS["border"],
+        )
         self.toggle_text.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
         self.toggle_text.insert("1.0", "未检测到切换按键配置")
         self.toggle_text.config(state="disabled")
@@ -733,7 +737,8 @@ class ModManagerGUI:
         # 底部状态栏
         self.status_var = tk.StringVar()
         self.status_var.set("就绪")
-        status_bar = ttk.Label(main_frame, textvariable=self.status_var, relief=tk.SUNKEN, anchor=tk.W, font=self.status_font)
+        status_bar = ttk.Label(main_frame, textvariable=self.status_var,
+                               anchor=tk.W, font=FONT_SMALL)
         status_bar.pack(fill=tk.X, pady=5)
 
         # 绑定关闭事件
@@ -875,7 +880,12 @@ class ModManagerGUI:
 
         status = "启用" if mod.is_enabled else "禁用"
         self.info_title_var.set(mod.display_name)
-        basic = "状态: " + status + " | 文件夹: " + mod.name + "\n角色分类: " + (mod.character or "未分类/其他") + "\n大小: " + mod.get_size_display() + " | 文件数: " + str(mod.file_count)
+        basic = (
+            "状态: " + status
+            + "\n文件夹: " + mod.name
+            + "\n角色分类: " + (mod.character or "未分类/其他")
+            + "\n大小: " + mod.get_size_display() + " | 文件数: " + str(mod.file_count)
+        )
         self.info_basic_var.set(basic)
 
         path, msg = mod.get_preview_status()

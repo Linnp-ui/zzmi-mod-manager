@@ -1,6 +1,7 @@
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -35,3 +36,25 @@ class ThemeTest(unittest.TestCase):
             enabled, disabled = gui._make_status_dots()
         self.assertEqual(photos[0].put.call_args.args[0], gui.COLORS["success"])
         self.assertEqual(photos[1].put.call_args.args[0], gui.COLORS["disabled"])
+
+
+class DetailPanelTest(unittest.TestCase):
+    def test_basic_info_has_four_lines_with_role_fallback(self):
+        obj = object.__new__(gui.ModManagerGUI)
+        obj.info_title_var = MagicMock()
+        obj.info_basic_var = MagicMock()
+        obj._render_preview_image = MagicMock()
+        obj._set_toggle_text = MagicMock()
+        mod = SimpleNamespace(
+            name="DISABLED_foo", display_name="Foo", is_enabled=False,
+            character=None, get_size_display=lambda: "1.0 MB", file_count=3,
+            get_preview_status=lambda: (None, "no preview"), toggle_keys=[],
+        )
+        obj._update_detail_panel(mod)
+        text = obj.info_basic_var.set.call_args.args[0]
+        self.assertEqual(text.splitlines(), [
+            "状态: 禁用",
+            "文件夹: DISABLED_foo",
+            "角色分类: 未分类/其他",
+            "大小: 1.0 MB | 文件数: 3",
+        ])
