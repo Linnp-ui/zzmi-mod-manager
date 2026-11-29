@@ -11,6 +11,9 @@ build/
 *.spec
 *.exe
 
+# isolated worktrees
+.worktrees/
+
 # never commit XXMI/ZZMI game data
 ZZMI/
 XXMI Launcher Config.json
