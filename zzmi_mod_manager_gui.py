@@ -31,6 +31,40 @@ except ImportError:
     TKINTER_AVAILABLE = False
 
 
+STARTUP_REMINDER_TEXT = "修改 mod 前请关闭 XXMI Launcher，避免文件锁导致重命名失败。"
+REMINDER_SETTINGS_KEY = "show_startup_reminder"
+REMINDER_APP_NAME = "ZZMI Mod Manager"
+
+
+def reminder_settings_path() -> Path:
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        return Path(appdata) / REMINDER_APP_NAME / "settings.json"
+    return Path.home() / "AppData" / "Roaming" / REMINDER_APP_NAME / "settings.json"
+
+
+def startup_reminder_enabled(settings_path: Optional[Path] = None) -> bool:
+    path = Path(settings_path) if settings_path is not None else reminder_settings_path()
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            return True
+        value = data.get(REMINDER_SETTINGS_KEY, True)
+        return value is not False
+    except Exception:
+        return True
+
+
+def set_startup_reminder_enabled(enabled: bool, settings_path: Optional[Path] = None) -> None:
+    path = Path(settings_path) if settings_path is not None else reminder_settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_suffix(path.suffix + ".tmp")
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump({REMINDER_SETTINGS_KEY: bool(enabled)}, f, ensure_ascii=False, indent=2)
+    os.replace(tmp_path, path)
+
+
 _ARROW_NAMES = ("vk_up", "vk_down", "vk_left", "vk_right", "vk_rbutton")
 
 
