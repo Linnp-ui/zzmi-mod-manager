@@ -1,0 +1,764 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+ZZMI Mod Manager GUI - Graphical User Interface
+基于Tkinter的图形化Mod管理界面 for XXMI Launcher
+"""
+
+import os
+import sys
+import json
+import shutil
+import datetime
+import math
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+import configparser
+import io
+import re
+
+# Fix encoding issues on Windows
+if sys.platform == 'win32':
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
+    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', errors='replace')
+
+
+try:
+    import tkinter as tk
+    from tkinter import ttk, messagebox, scrolledtext
+    TKINTER_AVAILABLE = True
+except ImportError:
+    TKINTER_AVAILABLE = False
+
+
+_ARROW_NAMES = ("vk_up", "vk_down", "vk_left", "vk_right", "vk_rbutton")
+
+
+def _is_arrow_key(key_text: str) -> bool:
+    """方向键识别：VK 名称、0x25~0x28 十六进制码或箭头符号"""
+    t = key_text.lower()
+    if any(name in t for name in _ARROW_NAMES):
+        return True
+    if any(s in t for s in ("↑", "↓", "←", "→")):
+        return True
+    return re.search(r"\b0x2[5-8]\b", t) is not None
+
+
+# 方向键显示为箭头符号，去掉 VK_/0x 前缀
+_ARROW_TOKEN_RE = re.compile(r"\b(vk_up|vk_down|vk_left|vk_right|vk_rbutton|0x2[5-8])\b", re.IGNORECASE)
+_ARROW_SYMBOLS = {
+    "vk_up": "↑", "vk_down": "↓", "vk_left": "←", "vk_right": "→", "vk_rbutton": "↓",
+    "0x25": "←", "0x26": "↑", "0x27": "→", "0x28": "↓",
+}
+
+
+def _symbolize_arrows(key_text: str) -> str:
+    return _ARROW_TOKEN_RE.sub(lambda m: _ARROW_SYMBOLS[m.group(0).lower()], key_text)
+
+
+# no_ 修饰键前缀（如 no_Shift）的条目不展示
+_NO_MODIFIER_RE = re.compile(r"\bno_(?:shift|ctrl|alt|windows)\b", re.IGNORECASE)
+
+
+def _strip_no_modifiers(key_text: str) -> str:
+    """展示时剔除 no_ 修饰键前缀（如 no_Shift），保留其余按键"""
+    cleaned = _NO_MODIFIER_RE.sub(" ", key_text)
+    return re.sub(r"\s+", " ", cleaned).strip().strip("/").strip()
+
+
+class Mod:
+    """Mod information"""
+
+    PREVIEW_DIR_NAME = "preview"
+    PREVIEW_EXTS = {".png", ".gif", ".ppm", ".pgm"}
+    CHARACTER_ALIASES: List[Tuple[str, str]] = [
+        ("万叶", "万叶"),
+        ("wanye", "万叶"),
+        ("wanyei", "万叶"),
+        ("yixuan", "Yixuan"),
+        ("yuxiang", "Yixuan"),
+        ("yuxian", "Yixuan"),
+        ("仪玄", "Yixuan"),
+        ("仪泓", "Yixuan"),
+        ("御泓", "Yixuan"),
+        ("jane", "Jane"),
+        ("janedoe", "Jane"),
+        ("简", "Jane"),
+        ("roxy", "Roxy"),
+        ("roxyoutfitredesignmod", "Roxy"),
+        ("velina", "Velina"),
+        ("velinalune", "Velina"),
+        ("belle", "Belle"),
+        ("bellebunny", "Belle"),
+        ("nicole", "Nicole"),
+        ("nicolearia", "Nicole"),
+        ("phoenix", "Phoenix"),
+        ("phoenixmaid", "Phoenix"),
+        ("remielledan", "Remielledan"),
+        ("remiel", "Remielledan"),
+        ("sigrid", "Sigrid"),
+        ("vivian", "Vivian"),
+        ("yuzuha", "Yuzuha"),
+        ("eyelyn", "Eyelyn"),
+        ("wilhelmina", "Eyelyn"),
+        ("astrayao", "Astrayao"),
+        ("exeyao", "Astrayao"),
+        ("yeshunguang", "YeShunguang"),
+        ("yeshunguangnsfwtogglerecolor_567ff", "YeShunguang"),
+        ("promeia", "Promeia"),
+        ("claret", "Claret"),
+    ]
+
+    def __init__(self, path: Path):
+        self.path = path
+        self.name = path.name
+        self.is_enabled = not self.name.startswith("DISABLED")
+        self.display_name = self._get_display_name()
+        self.character = self._detect_character()
+        self.description = ""
+        self.version = ""
+        self.author = ""
+        self.files: List[str] = []
+        self.ini_files: List[str] = []
+        self.file_count = 0
+        self.total_size: int = 0
+        self.preview_image_path: Optional[Path] = None
+        self.toggle_keys: List[Dict[str, str]] = []
+        self._scan_mod()
+        self.preview_image_path = self._find_preview_image()
+        self.toggle_keys = self._parse_toggle_keys()
+
+    def _get_display_name(self) -> str:
+        if self.is_enabled:
+            return self.name
+        return self.name.replace("DISABLED", "").lstrip("_").strip()
+
+    def _detect_character(self) -> str:
+        texts = [self.name, self.display_name]
+        lowered = [t.strip().lower() for t in texts if isinstance(t, str) and t.strip()]
+        best_len = 0
+        best_char = ""
+        for alias, char in self.CHARACTER_ALIASES:
+            al = alias.strip().lower()
+            if not al:
+                continue
+            for t in lowered:
+                if al in t and len(al) > best_len:
+                    best_len = len(al)
+                    best_char = char
+        return best_char if best_char else "未分类/其他"
+
+    def _scan_mod(self):
+        if not self.path.exists():
+            return
+        for item in self.path.rglob("*"):
+            if item.is_file():
+                rel_path = item.relative_to(self.path)
+                self.files.append(str(rel_path))
+                self.file_count += 1
+                self.total_size += item.stat().st_size
+                if item.suffix.lower() == ".ini":
+                    self.ini_files.append(str(rel_path))
+                    self._parse_ini(item)
+
+    def _parse_ini(self, ini_path: Path):
+        try:
+            config = configparser.ConfigParser()
+            config.read(ini_path, encoding='utf-8')
+            if config.has_section('Constants'):
+                if config.has_option('Constants', 'mod_name'):
+                    self.display_name = config.get('Constants', 'mod_name')
+                if config.has_option('Constants', 'mod_description'):
+                    self.description = config.get('Constants', 'mod_description')
+                if config.has_option('Constants', 'mod_version'):
+                    self.version = config.get('Constants', 'mod_version')
+                if config.has_option('Constants', 'mod_author'):
+                    self.author = config.get('Constants', 'mod_author')
+        except Exception:
+            pass
+
+    def _get_total_size(self) -> int:
+        # 已在 _scan_mod 时缓存，避免重复遍历统计
+        return self.total_size
+
+    def get_size_display(self) -> str:
+        size = self.total_size
+        for unit in ['B', 'KB', 'MB', 'GB']:
+            if size < 1024.0:
+                return f"{size:.1f} {unit}"
+            size /= 1024.0
+        return f"{size:.1f} GB"
+
+    def _find_preview_image(self) -> Optional[Path]:
+        preview_dir = self.path / self.PREVIEW_DIR_NAME
+        if not preview_dir.exists() or not preview_dir.is_dir():
+            return None
+        candidates = sorted(
+            [p for p in preview_dir.iterdir() if p.is_file()],
+            key=lambda p: p.name.lower(),
+        )
+        for p in candidates:
+            if p.suffix.lower() in self.PREVIEW_EXTS:
+                return p
+        return None
+
+    def get_preview_status(self) -> Tuple[Optional[Path], str]:
+        """Return (loadable_path_or_None, status_message)."""
+        preview_dir = self.path / self.PREVIEW_DIR_NAME
+        if not preview_dir.exists() or not preview_dir.is_dir():
+            return None, "无预览图（请在 mod 内创建 preview/ 文件夹并放入 PNG/GIF）"
+        candidates = sorted(
+            [p for p in preview_dir.iterdir() if p.is_file()],
+            key=lambda p: p.name.lower(),
+        )
+        if not candidates:
+            return None, "无预览图（preview/ 文件夹为空）"
+        for p in candidates:
+            if p.suffix.lower() in self.PREVIEW_EXTS:
+                return p, ""
+        return None, "格式不支持预览，请使用 PNG/GIF"
+
+    def _parse_toggle_keys(self) -> List[Dict[str, str]]:
+        """Parse [Key*] sections from ini files for display-only toggle info."""
+        results: List[Dict[str, str]] = []
+        if not self.path.exists():
+            return results
+        ini_paths = sorted(self.path.rglob("*.ini"), key=lambda p: str(p).lower())
+        for ini_path in ini_paths:
+            try:
+                text = ini_path.read_text(encoding="utf-8", errors="replace")
+            except Exception:
+                continue
+            rel = str(ini_path.relative_to(self.path))
+            results.extend(self._parse_toggle_keys_from_text(text, rel))
+        return results
+
+    def _parse_toggle_keys_from_text(self, text: str, source: str) -> List[Dict[str, str]]:
+        entries: List[Dict[str, str]] = []
+        lines = text.splitlines()
+        i = 0
+        while i < len(lines):
+            line = lines[i].strip()
+            if line.startswith("[") and line.endswith("]"):
+                section = line[1:-1].strip()
+                if section.lower().startswith("key"):
+                    key_val = ""
+                    back_val = ""
+                    type_val = ""
+                    cond_val = ""
+                    vars_list: List[str] = []
+                    j = i + 1
+                    while j < len(lines):
+                        s = lines[j].strip()
+                        if s.startswith("[") and s.endswith("]"):
+                            break
+                        if not s or s.startswith(";") or s.startswith("#"):
+                            j += 1
+                            continue
+                        if "=" in s:
+                            left, right = s.split("=", 1)
+                            lname = left.strip().lower()
+                            rval = right.strip()
+                            if lname == "key":
+                                key_val = rval
+                            elif lname == "back":
+                                back_val = rval
+                            elif lname == "type":
+                                type_val = rval
+                            elif lname == "condition":
+                                cond_val = rval
+                            elif left.strip().startswith("$") and rval:
+                                vars_list.append(left.strip() + " = " + rval)
+                        j += 1
+                    if key_val or back_val or type_val or vars_list:
+                        if back_val and key_val:
+                            key_display = key_val + " / " + back_val
+                        else:
+                            key_display = key_val or back_val
+                        entries.append({
+                            "section": section,
+                            "key": key_display,
+                            "type": type_val,
+                            "condition": cond_val,
+                            "vars": "; ".join(vars_list),
+                            "source": source,
+                        })
+                    i = j
+                    continue
+            i += 1
+        return entries
+
+
+class ModManager:
+    """ZZMI Mod Manager"""
+
+    def __init__(self, xxmi_path: Optional[str] = None):
+        if xxmi_path:
+            self.xxmi_path = Path(xxmi_path)
+        else:
+            self.xxmi_path = self._find_xxmi_path()
+
+        if not self.xxmi_path.exists():
+            raise FileNotFoundError(f"XXMI Launcher not found: {self.xxmi_path}")
+
+        self.mods_path = self.xxmi_path / "ZZMI" / "Mods"
+        if not self.mods_path.exists():
+            raise FileNotFoundError(f"ZZMI Mods not found: {self.mods_path}")
+
+        self.mods: Dict[str, Mod] = {}
+        self.refresh_mods()
+
+    def _find_xxmi_path(self) -> Path:
+        possible_paths = [
+            Path.home() / "AppData" / "Roaming" / "XXMI Launcher",
+            Path.home() / "AppData" / "Local" / "XXMI Launcher",
+        ]
+        for path in possible_paths:
+            if path.exists() and (path / "ZZMI").exists():
+                return path
+        return Path.home() / "AppData" / "Roaming" / "XXMI Launcher"
+
+    def refresh_mods(self):
+        self.mods.clear()
+        if not self.mods_path.exists():
+            return
+        for item in self.mods_path.iterdir():
+            if item.is_dir():
+                mod = Mod(item)
+                self.mods[mod.name] = mod
+
+    def list_mods(self) -> List[Mod]:
+        return sorted(self.mods.values(), key=lambda m: m.display_name.lower())
+
+    def get_mod(self, mod_name: str) -> Optional[Mod]:
+        return self.mods.get(mod_name)
+
+    def enable_mod(self, mod_name: str) -> bool:
+        mod = self.get_mod(mod_name)
+        if not mod:
+            disabled_name = f"DISABLED_{mod_name}"
+            mod = self.get_mod(disabled_name)
+        if not mod or mod.is_enabled:
+            return False
+
+        new_name = mod.name.replace("DISABLED", "").lstrip("_").strip()
+        if not new_name:
+            new_name = mod.name.replace("DISABLED", "")
+
+        try:
+            mod.path.rename(self.mods_path / new_name)
+            self.refresh_mods()
+            return True
+        except Exception:
+            return False
+
+    def disable_mod(self, mod_name: str) -> bool:
+        mod = self.get_mod(mod_name)
+        if not mod:
+            disabled_name = f"DISABLED_{mod_name}"
+            mod = self.get_mod(disabled_name)
+        if not mod or not mod.is_enabled:
+            return False
+
+        try:
+            mod.path.rename(self.mods_path / ("DISABLED_" + mod.name))
+            self.refresh_mods()
+            return True
+        except Exception:
+            return False
+
+    def toggle_mod(self, mod_name: str) -> bool:
+        mod = self.get_mod(mod_name)
+        if not mod:
+            disabled_name = f"DISABLED_{mod_name}"
+            mod = self.get_mod(disabled_name)
+        if not mod:
+            return False
+
+        if mod.is_enabled:
+            return self.disable_mod(mod_name)
+        else:
+            return self.enable_mod(mod_name)
+
+    def backup_mods(self) -> Tuple[bool, str]:
+        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        backup_dir = self.xxmi_path / "Backups" / ("mods_backup_" + timestamp)
+        try:
+            backup_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(self.mods_path, backup_dir / "Mods", dirs_exist_ok=True)
+            info = {
+                "timestamp": datetime.datetime.now().isoformat(),
+                "mods_count": len(self.mods),
+                "enabled_count": sum(1 for m in self.mods.values() if m.is_enabled),
+            }
+            with open(backup_dir / "backup_info.json", 'w', encoding='utf-8') as f:
+                json.dump(info, f, indent=2, ensure_ascii=False)
+            return True, str(backup_dir)
+        except Exception as e:
+            return False, str(e)
+
+    def get_statistics(self) -> dict:
+        total = len(self.mods)
+        enabled = sum(1 for m in self.mods.values() if m.is_enabled)
+        total_size = sum(m.total_size for m in self.mods.values())
+        return {
+            "total": total,
+            "enabled": enabled,
+            "disabled": total - enabled,
+            "size": self._format_size(total_size)
+        }
+
+    def _format_size(self, size: int) -> str:
+        size_float = float(size)
+        for unit in ['B', 'KB', 'MB', 'GB']:
+            if size_float < 1024.0:
+                return f"{size_float:.1f} {unit}"
+            size_float /= 1024.0
+        return f"{size_float:.1f} GB"
+
+
+class ModManagerGUI:
+    """GUI界面类"""
+
+    def __init__(self, root: tk.Tk, manager: ModManager):
+        self.root = root
+        self.manager = manager
+        self.selected_mod: Optional[Mod] = None
+        self.preview_photo = None  # keep reference to avoid GC
+        self.mod_row_index: Dict[str, int] = {}  # mod name -> listbox row
+        self.mod_row_name: Dict[int, str] = {}  # listbox row -> mod name
+
+        # 窗口配置
+        self.root.title("ZZMI Mod Manager")
+        self.root.geometry("1100x840")
+        self.root.minsize(900, 550)
+
+        # 创建主框架
+        self._create_widgets()
+
+        # 初始化数据
+        self._refresh_list()
+
+    def _create_widgets(self):
+        """创建界面组件"""
+        # 字体设置
+        self.list_font = ("SimSun", 14)
+        self.button_font = ("SimSun", 12)
+        self.status_font = ("SimSun", 12)
+        self.info_font = ("SimSun", 11)
+        self.title_font = ("SimSun", 13, "bold")
+
+        # 主容器
+        main_frame = ttk.Frame(self.root, padding=10)
+        main_frame.pack(fill=tk.BOTH, expand=True)
+
+        # 顶部工具栏
+        toolbar = ttk.Frame(main_frame)
+        toolbar.pack(fill=tk.X, pady=(0, 10))
+
+        ttk.Button(toolbar, text="刷新", command=self._refresh_list).pack(side=tk.LEFT, padx=2)
+        ttk.Button(toolbar, text="统计", command=self._show_stats).pack(side=tk.LEFT, padx=2)
+
+        # 中间区域：左列表 + 右详情面板
+        content_pane = ttk.PanedWindow(main_frame, orient=tk.HORIZONTAL)
+        content_pane.pack(fill=tk.BOTH, expand=True, pady=5)
+
+        # 左侧模块列表
+        list_frame = ttk.LabelFrame(content_pane, text="Mod列表", padding=5)
+        content_pane.add(list_frame, weight=3)
+
+        # width=42 chars：初始窗格宽约 306px（默认 204px 的 1.5 倍，实测标定）
+        self.mod_listbox = tk.Listbox(list_frame, selectmode=tk.SINGLE, font=self.list_font, activestyle="none", width=42)
+        self.mod_listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+        scrollbar = ttk.Scrollbar(list_frame, orient=tk.VERTICAL, command=self.mod_listbox.yview)
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        self.mod_listbox.config(yscrollcommand=scrollbar.set)
+
+        # 绑定选择事件
+        self.mod_listbox.bind('<<ListboxSelect>>', self._on_select)
+        # 双击切换状态
+        self.mod_listbox.bind('<Double-Button-1>', self._on_double_click)
+
+        # 右侧详情面板
+        detail_frame = ttk.LabelFrame(content_pane, text="Mod信息", padding=8)
+        content_pane.add(detail_frame, weight=2)
+
+        self.preview_label = tk.Label(
+            detail_frame,
+            text="无预览图（请在 mod 内创建 preview/ 文件夹并放入 PNG/GIF）",
+            font=self.info_font,
+            width=40,
+            height=12,
+            relief=tk.GROOVE,
+            anchor=tk.CENTER,
+            justify=tk.CENTER,
+            wraplength=320,
+        )
+        self.preview_label.pack(fill=tk.X, pady=(0, 8))
+
+        self.info_title_var = tk.StringVar(value="未选择 Mod")
+        ttk.Label(detail_frame, textvariable=self.info_title_var, font=self.title_font).pack(anchor=tk.W)
+
+        self.info_basic_var = tk.StringVar(value="")
+        ttk.Label(detail_frame, textvariable=self.info_basic_var, font=self.info_font, wraplength=360, justify=tk.LEFT).pack(anchor=tk.W, pady=(2, 8))
+
+        ttk.Label(detail_frame, text="服饰/部件切换按键（仅展示）", font=self.title_font).pack(anchor=tk.W)
+        self.toggle_text = scrolledtext.ScrolledText(detail_frame, font=("Consolas", 14), wrap=tk.WORD, height=12)
+        self.toggle_text.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
+        self.toggle_text.insert("1.0", "未检测到切换按键配置")
+        self.toggle_text.config(state="disabled")
+
+        # 底部状态栏
+        self.status_var = tk.StringVar()
+        self.status_var.set("就绪")
+        status_bar = ttk.Label(main_frame, textvariable=self.status_var, relief=tk.SUNKEN, anchor=tk.W, font=self.status_font)
+        status_bar.pack(fill=tk.X, pady=5)
+
+        # 绑定关闭事件
+        self.root.protocol("WM_DELETE_WINDOW", self._on_closing)
+
+    def _refresh_list(self):
+        """刷新mod列表"""
+        self.manager.refresh_mods()
+        self._update_listbox()
+        stats = self.manager.get_statistics()
+        self.status_var.set("总计: " + str(stats['total']) + " | 启用: " + str(stats['enabled']) + " | 禁用: " + str(stats['disabled']))
+
+    def _update_listbox(self):
+        """更新列表框显示（按角色分组，分组标题行不可操作）"""
+        yview = self.mod_listbox.yview()
+        self.mod_listbox.delete(0, tk.END)
+        self.mod_row_index.clear()
+        self.mod_row_name.clear()
+
+        mods = self.manager.list_mods()
+
+        groups: Dict[str, List[Mod]] = {}
+        group_order: List[str] = []
+        for mod in mods:
+            char = mod.character or "未分类/其他"
+            if char not in groups:
+                groups[char] = []
+                group_order.append(char)
+            groups[char].append(mod)
+
+        def group_sort_key(char: str):
+            # 未分类/其他排最后
+            return (1 if char == "未分类/其他" else 0, char)
+
+        def insert_group_header(char: str) -> None:
+            count = len(groups[char])
+            self.mod_listbox.insert(tk.END, "── " + char + " (" + str(count) + ") ──")
+
+        def insert_mod_line(mod: Mod) -> int:
+            row = self.mod_listbox.size()
+            status = "启用" if mod.is_enabled else "禁用"
+            self.mod_listbox.insert(tk.END, "[" + status + "] " + mod.display_name)
+            self.mod_row_index[mod.name] = row
+            self.mod_row_name[row] = mod.name
+            return row
+
+        for char in sorted(group_order, key=group_sort_key):
+            insert_group_header(char)
+            for mod in groups[char]:
+                insert_mod_line(mod)
+
+        # 保持滚动位置（重建列表后视图会回到顶部）
+        if yview[0] > 0:
+            self.mod_listbox.yview_moveto(yview[0])
+
+        # 保持选择并刷新详情面板（切换状态会重命名文件夹，按 display_name 兜底定位）
+        target = None
+        if self.selected_mod:
+            target = self.manager.get_mod(self.selected_mod.name)
+            if target is None:
+                dn = self.selected_mod.display_name
+                target = next((m for m in mods if m.display_name == dn), None)
+        if target is not None:
+            self._select_mod_by_name(target.name)
+        else:
+            self.selected_mod = None
+            self._update_detail_panel(None)
+
+    def _select_mod_by_name(self, mod_name: str):
+        """根据名称选择mod"""
+        mods = self.manager.list_mods()
+        for mod in mods:
+            if mod.name == mod_name:
+                row = self.mod_row_index.get(mod_name)
+                if row is not None:
+                    self.mod_listbox.selection_clear(0, tk.END)
+                    self.mod_listbox.selection_set(row)
+                    self.mod_listbox.see(row)
+                    self.selected_mod = mod
+                    self._update_detail_panel(mod)
+                    return
+        self.selected_mod = None
+        self._update_detail_panel(None)
+
+    def _get_selected_mod_or_none(self) -> Optional[Mod]:
+        """根据列表框当前选中行（仅mod行）解析mod，分组标题返回None"""
+        selection = self.mod_listbox.curselection()
+        if not selection:
+            return None
+        row = selection[0]
+        mod_name = self.mod_row_name.get(row)
+        if not mod_name:
+            return None
+        return self.manager.get_mod(mod_name)
+
+    def _update_detail_panel(self, mod: Optional[Mod]):
+        """更新右侧详情面板"""
+        if mod is None:
+            self.info_title_var.set("未选择 Mod")
+            self.info_basic_var.set("")
+            self._render_preview_image(None, "无预览图（请在 mod 内创建 preview/ 文件夹并放入 PNG/GIF）")
+            self._set_toggle_text("未检测到切换按键配置")
+            return
+
+        status = "启用" if mod.is_enabled else "禁用"
+        self.info_title_var.set(mod.display_name)
+        basic = "状态: " + status + " | 文件夹: " + mod.name + "\n角色分类: " + (mod.character or "未分类/其他") + "\n大小: " + mod.get_size_display() + " | 文件数: " + str(mod.file_count)
+        self.info_basic_var.set(basic)
+
+        path, msg = mod.get_preview_status()
+        self._render_preview_image(path, msg)
+        self._set_toggle_text(self._format_toggle_keys_text(mod))
+
+    def _render_preview_image(self, image_path: Optional[Path], fallback_msg: str):
+        """渲染预览图到面板，按展示区宽度等比缩放"""
+        self.preview_photo = None
+        if image_path is None:
+            self.preview_label.config(image="", text=fallback_msg, width=40, height=12)
+            return
+        try:
+            photo = tk.PhotoImage(file=str(image_path))
+            target_w = 360
+            w, h = photo.width(), photo.height()
+            if w > 0 and h > 0 and w != target_w:
+                scale = target_w / w
+                if scale > 1:
+                    factor = max(1, round(scale))
+                    photo = photo.zoom(factor, factor)
+                else:
+                    factor = max(1, round(1 / scale))
+                    photo = photo.subsample(factor, factor)
+            self.preview_photo = photo
+            self.preview_label.config(image=self.preview_photo, text="", width=0, height=0)
+        except Exception:
+            self.preview_label.config(image="", text="格式不支持预览，请使用 PNG/GIF", width=40, height=12)
+
+    def _format_toggle_keys_text(self, mod: Mod) -> str:
+        if not mod.toggle_keys:
+            return "未检测到切换按键配置"
+        # 相同 section+key+type 合并为一条，来源/条件/状态去重后列在一起
+        merged: Dict[Tuple[str, str, str], Dict[str, List[str]]] = {}
+        order: List[Tuple[str, str, str]] = []
+        for item in mod.toggle_keys:
+            # 展示时去掉 no_ 修饰键（如 no_Shift），方向键显示为箭头符号
+            key_text = _symbolize_arrows(_strip_no_modifiers(item.get("key", "")))
+            if not key_text:
+                continue  # 没有按键的条目不展示
+            k = (item.get("section", ""), key_text, item.get("type", ""))
+            if k not in merged:
+                merged[k] = {"source": []}
+                order.append(k)
+            for f in ("source",):
+                v = item.get(f, "")
+                if v and v not in merged[k][f]:
+                    merged[k][f].append(v)
+
+        # 含方向键的条目排后面（稳定排序，组内保持原顺序）
+        order.sort(key=lambda k: 1 if _is_arrow_key(k[1]) else 0)
+
+        lines = []
+        for idx, k in enumerate(order, 1):
+            section, key, typ = k
+            entry = merged[k]
+            header = str(idx) + ". [" + section + "]"
+            if entry["source"]:
+                header += " (" + "; ".join(entry["source"]) + ")"
+            lines.append(header)
+            if key:
+                lines.append("   按键: " + key)
+            lines.append("")
+        return "\n".join(lines).strip()
+
+    def _set_toggle_text(self, text: str):
+        self.toggle_text.config(state="normal")
+        self.toggle_text.delete("1.0", tk.END)
+        self.toggle_text.insert("1.0", text)
+        self.toggle_text.config(state="disabled")
+
+    def _on_select(self, event):
+        """处理选择事件（仅mod行更新详情，分组标题忽略）"""
+        mod = self._get_selected_mod_or_none()
+        if mod is not None:
+            self.selected_mod = mod
+            self._update_detail_panel(mod)
+
+    def _on_double_click(self, event):
+        """双击切换状态 - 无弹窗确认"""
+        mod = self._get_selected_mod_or_none()
+        if mod is None:
+            return
+
+        success = self.manager.toggle_mod(mod.name)
+        if success:
+            self._refresh_list()
+            # 状态栏显示提示，不弹窗
+            new_status = "启用" if not mod.is_enabled else "禁用"
+            self.status_var.set("已" + new_status + ": " + mod.display_name)
+        else:
+            self.status_var.set("切换失败: " + mod.display_name)
+
+    def _show_stats(self):
+        """显示统计信息"""
+        stats = self.manager.get_statistics()
+        message = "Mod统计信息:\n"
+        message += "========\n"
+        message += "总Mod数: " + str(stats['total']) + "\n"
+        message += "已启用: " + str(stats['enabled']) + "\n"
+        message += "已禁用: " + str(stats['disabled']) + "\n"
+        message += "总大小: " + stats['size'] + "\n"
+        message += "========\n"
+        messagebox.showinfo("统计信息", message)
+
+    def _on_closing(self):
+        """关闭窗口时的处理"""
+        self.root.destroy()
+
+
+def main():
+    """主函数"""
+    try:
+        # 创建主窗口
+        root = tk.Tk()
+
+        # 创建管理器
+        manager = ModManager()
+
+        # 创建GUI
+        app = ModManagerGUI(root, manager)
+
+        # 启动主循环
+        root.mainloop()
+
+    except FileNotFoundError as e:
+        # 在没有GUI的情况下显示错误
+        print("Error: " + str(e))
+        print("Please ensure XXMI Launcher is properly installed")
+        # 回退到控制台模式
+        import subprocess
+        subprocess.call([sys.executable, "zzmi_mod_manager_simple.py"])
+        sys.exit(1)
+    except Exception as e:
+        print("Error: " + str(e))
+        import traceback
+        traceback.print_exc()
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

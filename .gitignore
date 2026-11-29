@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+
+# local artifacts / shortcuts
+*.lnk
+Backups/
+
+# never commit XXMI/ZZMI game data
+ZZMI/
+XXMI Launcher Config.json
+XXMI Launcher Log.txt
