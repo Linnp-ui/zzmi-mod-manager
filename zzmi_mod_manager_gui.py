@@ -91,6 +91,12 @@ def show_startup_reminder(root: "tk.Tk") -> None:
         ttk.Button(dialog, text="知道了", command=on_ok).pack(pady=(0, 10))
 
         dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+
+        # 居中：先量真实尺寸再算坐标
+        dialog.update_idletasks()
+        x = (dialog.winfo_screenwidth() - dialog.winfo_reqwidth()) // 2
+        y = (dialog.winfo_screenheight() - dialog.winfo_reqheight()) // 2
+        dialog.geometry(f"+{x}+{y}")
     except Exception:
         return
 

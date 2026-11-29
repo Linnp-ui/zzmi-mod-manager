@@ -98,6 +98,22 @@ class StartupReminderDialogTest(unittest.TestCase):
         dialog.grab_set.assert_called_once_with()
         dialog.wait_window.assert_called_once_with(dialog)
 
+    def test_dialog_centers_on_screen(self):
+        dialog = MagicMock()
+        dialog.winfo_reqwidth.return_value = 400
+        dialog.winfo_reqheight.return_value = 200
+        dialog.winfo_screenwidth.return_value = 1920
+        dialog.winfo_screenheight.return_value = 1080
+        with patch.object(gui.tk, "Toplevel", return_value=dialog), \
+             patch.object(gui.tk, "Label"), \
+             patch.object(gui.tk, "Checkbutton"), \
+             patch.object(gui.tk, "BooleanVar"), \
+             patch.object(gui.ttk, "Button"), \
+             patch.object(gui, "startup_reminder_enabled", return_value=True):
+            gui.show_startup_reminder(object())
+        dialog.update_idletasks.assert_called_once_with()
+        dialog.geometry.assert_called_once_with("+760+440")
+
     def test_save_failure_still_destroys_dialog_and_propagates(self):
         dialog = MagicMock()
         check_var = MagicMock()
