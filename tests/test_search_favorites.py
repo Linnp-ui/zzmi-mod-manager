@@ -142,6 +142,8 @@ class GuiWiringTest(unittest.TestCase):
         gui_obj.search_var = MagicMock()
         gui_obj.search_var.get.return_value = ""
         gui_obj.root = MagicMock()
+        gui_obj.context_menu = MagicMock()
+        gui_obj._menu_target = None
         gui_obj._update_detail_panel = MagicMock()
         return gui_obj
 
@@ -174,20 +176,33 @@ class GuiWiringTest(unittest.TestCase):
         obj.manager.get_mod.return_value = mod
         obj._select_mod_by_name = MagicMock()
         event = SimpleNamespace(y=40, x_root=100, y_root=200)
-        with patch.object(gui.tk, "Menu") as menu_cls:
-            menu = menu_cls.return_value
-            obj._on_right_click(event)
+        obj._on_right_click(event)
         obj._select_mod_by_name.assert_called_once_with("DISABLED_foo")
-        menu.add_command.assert_called_once()
-        self.assertEqual(menu.add_command.call_args.kwargs["label"], "★ 收藏")
-        menu.post.assert_called_once_with(100, 200)
+        obj.context_menu.entryconfigure.assert_called_once_with(0, label="★ 收藏")
+        obj.context_menu.tk_popup.assert_called_once_with(100, 200, 0)
+        self.assertEqual(obj._menu_target, "foo")
 
     def test_right_click_header_opens_nothing(self):
         obj = self.make_gui()
         obj.mod_listbox.nearest.return_value = 0
-        with patch.object(gui.tk, "Menu") as menu_cls:
-            obj._on_right_click(SimpleNamespace(y=5, x_root=1, y_root=2))
-        menu_cls.assert_not_called()
+        obj._on_right_click(SimpleNamespace(y=5, x_root=1, y_root=2))
+        obj.context_menu.entryconfigure.assert_not_called()
+        obj.context_menu.tk_popup.assert_not_called()
+
+    def test_favorite_menu_toggles_already_favorite_mod(self):
+        obj = self.make_gui()
+        obj.favorites = {"foo"}
+        obj.mod_listbox.nearest.return_value = 3
+        obj.mod_row_name[3] = "DISABLED_foo"
+        obj.manager.get_mod.return_value = SimpleNamespace(base_name="foo")
+        obj._select_mod_by_name = MagicMock()
+        obj._update_listbox = MagicMock()
+        obj._on_right_click(SimpleNamespace(y=40, x_root=100, y_root=200))
+        obj.context_menu.entryconfigure.assert_called_once_with(0, label="★ 取消收藏")
+        with patch.object(gui, "set_mod_favorite") as save:
+            obj._on_favorite_menu()
+        save.assert_called_once_with("foo", False)
+        self.assertEqual(obj.favorites, set())
 
     def test_update_listbox_renders_favorites_group_first(self):
         obj = self.make_gui()

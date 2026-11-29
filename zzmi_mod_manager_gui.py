@@ -565,6 +565,7 @@ class ModManagerGUI:
         self.mod_row_index: Dict[str, int] = {}  # mod name -> listbox row
         self.mod_row_name: Dict[int, str] = {}  # listbox row -> mod name
         self.favorites: Set[str] = favorite_mods()
+        self._menu_target: Optional[str] = None
 
         # 窗口配置
         self.root.title("ZZMI Mod Manager")
@@ -624,6 +625,9 @@ class ModManagerGUI:
         # 双击切换状态
         self.mod_listbox.bind('<Double-Button-1>', self._on_double_click)
         self.mod_listbox.bind('<Button-3>', self._on_right_click)
+
+        self.context_menu = tk.Menu(self.root, tearoff=0)
+        self.context_menu.add_command(label="★ 收藏", command=self._on_favorite_menu)
 
         # 右侧详情面板
         detail_frame = ttk.LabelFrame(content_pane, text="Mod信息", padding=8)
@@ -766,6 +770,11 @@ class ModManagerGUI:
             self.favorites.discard(base_name)
         self._update_listbox()
 
+    def _on_favorite_menu(self):
+        if self._menu_target is None:
+            return
+        self._set_favorite(self._menu_target, self._menu_target not in self.favorites)
+
     def _on_right_click(self, event):
         row = self.mod_listbox.nearest(event.y)
         mod_name = self.mod_row_name.get(row) if row >= 0 else None
@@ -775,11 +784,10 @@ class ModManagerGUI:
         if mod is None:
             return
         self._select_mod_by_name(mod_name)
-        is_favorite = mod.base_name in self.favorites
-        label = "★ 取消收藏" if is_favorite else "★ 收藏"
-        menu = tk.Menu(self.root, tearoff=0)
-        menu.add_command(label=label, command=lambda: self._set_favorite(mod.base_name, not is_favorite))
-        menu.post(event.x_root, event.y_root)
+        self._menu_target = mod.base_name
+        label = "★ 取消收藏" if mod.base_name in self.favorites else "★ 收藏"
+        self.context_menu.entryconfigure(0, label=label)
+        self.context_menu.tk_popup(event.x_root, event.y_root, 0)
 
     def _update_detail_panel(self, mod: Optional[Mod]):
         """更新右侧详情面板"""
