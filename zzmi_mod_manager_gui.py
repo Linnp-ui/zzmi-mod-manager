@@ -564,6 +564,7 @@ class ModManagerGUI:
         self.preview_photo = None  # keep reference to avoid GC
         self.mod_row_index: Dict[str, int] = {}  # mod name -> listbox row
         self.mod_row_name: Dict[int, str] = {}  # listbox row -> mod name
+        self.favorites: Set[str] = favorite_mods()
 
         # 窗口配置
         self.root.title("ZZMI Mod Manager")
@@ -596,6 +597,12 @@ class ModManagerGUI:
         ttk.Button(toolbar, text="刷新", command=self._refresh_list).pack(side=tk.LEFT, padx=2)
         ttk.Button(toolbar, text="统计", command=self._show_stats).pack(side=tk.LEFT, padx=2)
 
+        ttk.Label(toolbar, text="搜索").pack(side=tk.RIGHT, padx=2)
+        self.search_var = tk.StringVar(value="")
+        search_entry = ttk.Entry(toolbar, textvariable=self.search_var, width=24)
+        search_entry.pack(side=tk.RIGHT)
+        search_entry.bind('<KeyRelease>', lambda event: self._on_search_changed())
+
         # 中间区域：左列表 + 右详情面板
         content_pane = ttk.PanedWindow(main_frame, orient=tk.HORIZONTAL)
         content_pane.pack(fill=tk.BOTH, expand=True, pady=5)
@@ -616,6 +623,7 @@ class ModManagerGUI:
         self.mod_listbox.bind('<<ListboxSelect>>', self._on_select)
         # 双击切换状态
         self.mod_listbox.bind('<Double-Button-1>', self._on_double_click)
+        self.mod_listbox.bind('<Button-3>', self._on_right_click)
 
         # 右侧详情面板
         detail_frame = ttk.LabelFrame(content_pane, text="Mod信息", padding=8)
@@ -659,8 +667,21 @@ class ModManagerGUI:
         """刷新mod列表"""
         self.manager.refresh_mods()
         self._update_listbox()
+        self._update_status()
+
+    def _update_status(self):
         stats = self.manager.get_statistics()
-        self.status_var.set("总计: " + str(stats['total']) + " | 启用: " + str(stats['enabled']) + " | 禁用: " + str(stats['disabled']))
+        query = self.search_var.get().strip()
+        if query:
+            shown = sum(len(items) for _, items in
+                        grouped_mods(self.manager.list_mods(), self.favorites, query))
+            self.status_var.set(f"匹配: {shown} / 总计: {stats['total']}")
+        else:
+            self.status_var.set("总计: " + str(stats['total']) + " | 启用: " + str(stats['enabled']) + " | 禁用: " + str(stats['disabled']))
+
+    def _on_search_changed(self):
+        self._update_listbox()
+        self._update_status()
 
     def _update_listbox(self):
         """更新列表框显示（按角色分组，分组标题行不可操作）"""
@@ -669,24 +690,12 @@ class ModManagerGUI:
         self.mod_row_index.clear()
         self.mod_row_name.clear()
 
+        query = self.search_var.get() if hasattr(self, "search_var") else ""
         mods = self.manager.list_mods()
+        groups = grouped_mods(mods, self.favorites, query)
 
-        groups: Dict[str, List[Mod]] = {}
-        group_order: List[str] = []
-        for mod in mods:
-            char = mod.character or "未分类/其他"
-            if char not in groups:
-                groups[char] = []
-                group_order.append(char)
-            groups[char].append(mod)
-
-        def group_sort_key(char: str):
-            # 未分类/其他排最后
-            return (1 if char == "未分类/其他" else 0, char)
-
-        def insert_group_header(char: str) -> None:
-            count = len(groups[char])
-            self.mod_listbox.insert(tk.END, "── " + char + " (" + str(count) + ") ──")
+        def insert_group_header(char: str, mods_in_group: List[Mod]) -> None:
+            self.mod_listbox.insert(tk.END, "── " + char + " (" + str(len(mods_in_group)) + ") ──")
 
         def insert_mod_line(mod: Mod) -> int:
             row = self.mod_listbox.size()
@@ -696,9 +705,9 @@ class ModManagerGUI:
             self.mod_row_name[row] = mod.name
             return row
 
-        for char in sorted(group_order, key=group_sort_key):
-            insert_group_header(char)
-            for mod in groups[char]:
+        for char, mods_in_group in groups:
+            insert_group_header(char, mods_in_group)
+            for mod in mods_in_group:
                 insert_mod_line(mod)
 
         # 保持滚动位置（重建列表后视图会回到顶部）
@@ -744,6 +753,33 @@ class ModManagerGUI:
         if not mod_name:
             return None
         return self.manager.get_mod(mod_name)
+
+    def _set_favorite(self, base_name: str, favorite: bool):
+        try:
+            set_mod_favorite(base_name, favorite)
+        except Exception as e:
+            self.status_var.set("收藏保存失败: " + str(e))
+            return
+        if favorite:
+            self.favorites.add(base_name)
+        else:
+            self.favorites.discard(base_name)
+        self._update_listbox()
+
+    def _on_right_click(self, event):
+        row = self.mod_listbox.nearest(event.y)
+        mod_name = self.mod_row_name.get(row) if row >= 0 else None
+        if not mod_name:
+            return  # 组头/空白：不弹菜单
+        mod = self.manager.get_mod(mod_name)
+        if mod is None:
+            return
+        self._select_mod_by_name(mod_name)
+        is_favorite = mod.base_name in self.favorites
+        label = "★ 取消收藏" if is_favorite else "★ 收藏"
+        menu = tk.Menu(self.root, tearoff=0)
+        menu.add_command(label=label, command=lambda: self._set_favorite(mod.base_name, not is_favorite))
+        menu.post(event.x_root, event.y_root)
 
     def _update_detail_panel(self, mod: Optional[Mod]):
         """更新右侧详情面板"""

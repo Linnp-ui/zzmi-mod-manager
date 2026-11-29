@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -126,3 +126,82 @@ class SearchGroupingTest(unittest.TestCase):
         mods = [self.make_mod("Plain", "Vivian", "plain")]
         self.assertEqual(gui.grouped_mods(mods, set(), ""), [("Vivian", mods)])
         self.assertEqual(gui.grouped_mods(mods, set(), "zzz"), [])
+
+
+class GuiWiringTest(unittest.TestCase):
+    def make_gui(self):
+        gui_obj = object.__new__(gui.ModManagerGUI)
+        gui_obj.favorites = set()
+        gui_obj.selected_mod = None
+        gui_obj.mod_row_index = {}
+        gui_obj.mod_row_name = {}
+        gui_obj.mod_listbox = MagicMock()
+        gui_obj.mod_listbox.yview.return_value = (0.0, 1.0)
+        gui_obj.manager = MagicMock()
+        gui_obj.status_var = MagicMock()
+        gui_obj.search_var = MagicMock()
+        gui_obj.search_var.get.return_value = ""
+        gui_obj.root = MagicMock()
+        gui_obj._update_detail_panel = MagicMock()
+        return gui_obj
+
+    def test_set_favorite_success_updates_memory_and_list(self):
+        obj = self.make_gui()
+        obj._update_listbox = MagicMock()
+        with patch.object(gui, "set_mod_favorite") as save:
+            obj._set_favorite("foo", True)
+        save.assert_called_once_with("foo", True)
+        self.assertEqual(obj.favorites, {"foo"})
+        obj._update_listbox.assert_called_once_with()
+        with patch.object(gui, "set_mod_favorite") as save:
+            obj._set_favorite("foo", False)
+        self.assertEqual(obj.favorites, set())
+
+    def test_set_favorite_write_failure_keeps_state_and_reports(self):
+        obj = self.make_gui()
+        obj._update_listbox = MagicMock()
+        with patch.object(gui, "set_mod_favorite", side_effect=OSError("read-only")):
+            obj._set_favorite("foo", True)
+        self.assertEqual(obj.favorites, set())
+        obj._update_listbox.assert_not_called()
+        obj.status_var.set.assert_called_once_with("收藏保存失败: read-only")
+
+    def test_right_click_mod_shows_toggle_menu(self):
+        obj = self.make_gui()
+        obj.mod_listbox.nearest.return_value = 3
+        obj.mod_row_name[3] = "DISABLED_foo"
+        mod = SimpleNamespace(base_name="foo")
+        obj.manager.get_mod.return_value = mod
+        obj._select_mod_by_name = MagicMock()
+        event = SimpleNamespace(y=40, x_root=100, y_root=200)
+        with patch.object(gui.tk, "Menu") as menu_cls:
+            menu = menu_cls.return_value
+            obj._on_right_click(event)
+        obj._select_mod_by_name.assert_called_once_with("DISABLED_foo")
+        menu.add_command.assert_called_once()
+        self.assertEqual(menu.add_command.call_args.kwargs["label"], "★ 收藏")
+        menu.post.assert_called_once_with(100, 200)
+
+    def test_right_click_header_opens_nothing(self):
+        obj = self.make_gui()
+        obj.mod_listbox.nearest.return_value = 0
+        with patch.object(gui.tk, "Menu") as menu_cls:
+            obj._on_right_click(SimpleNamespace(y=5, x_root=1, y_root=2))
+        menu_cls.assert_not_called()
+
+    def test_update_listbox_renders_favorites_group_first(self):
+        obj = self.make_gui()
+        obj.favorites = {"fav"}
+        obj.search_var.get.return_value = ""
+        fav = SimpleNamespace(name="fav", display_name="Alice", character="Vivian", is_enabled=True,
+                              base_name="fav")
+        plain = SimpleNamespace(name="plain", display_name="Plain", character="Vivian", is_enabled=False,
+                                base_name="plain")
+        obj.manager.list_mods.return_value = [plain, fav]
+        inserts = []
+        obj.mod_listbox.insert.side_effect = lambda end, text: inserts.append(text)
+        obj._update_listbox()
+        self.assertEqual(inserts[0], "── ★ 收藏 (1) ──")
+        self.assertEqual(inserts[1], "[启用] Alice")
+        self.assertEqual(inserts[2], "── Vivian (1) ──")
+        self.assertEqual(inserts[3], "[禁用] Plain")
