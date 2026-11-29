@@ -12,7 +12,7 @@ import shutil
 import datetime
 import math
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 import configparser
 import io
 import re
@@ -34,35 +34,61 @@ except ImportError:
 STARTUP_REMINDER_TEXT = "修改 mod 前请关闭 XXMI Launcher，避免文件锁导致重命名失败。"
 REMINDER_SETTINGS_KEY = "show_startup_reminder"
 REMINDER_APP_NAME = "ZZMI Mod Manager"
+FAVORITE_SETTINGS_KEY = "favorite_mods"
 
 
-def reminder_settings_path() -> Path:
+def settings_path() -> Path:
     appdata = os.environ.get("APPDATA")
     if appdata:
         return Path(appdata) / REMINDER_APP_NAME / "settings.json"
     return Path.home() / "AppData" / "Roaming" / REMINDER_APP_NAME / "settings.json"
 
 
-def startup_reminder_enabled(settings_path: Optional[Path] = None) -> bool:
+def _read_settings(path_override: Optional[Path] = None) -> dict:
     try:
-        path = Path(settings_path) if settings_path is not None else reminder_settings_path()
+        path = Path(path_override) if path_override is not None else settings_path()
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
-        if not isinstance(data, dict):
-            return True
-        value = data.get(REMINDER_SETTINGS_KEY, True)
-        return value is not False
+        return data if isinstance(data, dict) else {}
     except Exception:
-        return True
+        return {}
 
 
-def set_startup_reminder_enabled(enabled: bool, settings_path: Optional[Path] = None) -> None:
-    path = Path(settings_path) if settings_path is not None else reminder_settings_path()
+def _write_settings(path_override: Optional[Path], data: dict) -> None:
+    path = Path(path_override) if path_override is not None else settings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = path.with_suffix(path.suffix + ".tmp")
     with open(tmp_path, "w", encoding="utf-8") as f:
-        json.dump({REMINDER_SETTINGS_KEY: bool(enabled)}, f, ensure_ascii=False, indent=2)
+        json.dump(data, f, ensure_ascii=False, indent=2)
     os.replace(tmp_path, path)
+
+
+def startup_reminder_enabled(path_override: Optional[Path] = None) -> bool:
+    return _read_settings(path_override).get(REMINDER_SETTINGS_KEY, True) is not False
+
+
+def set_startup_reminder_enabled(enabled: bool, path_override: Optional[Path] = None) -> None:
+    data = _read_settings(path_override)
+    data[REMINDER_SETTINGS_KEY] = bool(enabled)
+    _write_settings(path_override, data)
+
+
+def favorite_mods(path_override: Optional[Path] = None) -> Set[str]:
+    value = _read_settings(path_override).get(FAVORITE_SETTINGS_KEY, [])
+    if not isinstance(value, list):
+        return set()
+    return {name for name in value if isinstance(name, str)}
+
+
+def set_mod_favorite(name: str, favorite: bool, path_override: Optional[Path] = None) -> None:
+    data = _read_settings(path_override)
+    current = favorite_mods(path_override)
+    if favorite:
+        current.add(name)
+    else:
+        current.discard(name)
+    data[FAVORITE_SETTINGS_KEY] = sorted(current)
+    _write_settings(path_override, data)
 
 
 def show_startup_reminder(root: "tk.Tk") -> None:

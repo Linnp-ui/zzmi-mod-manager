@@ -46,7 +46,7 @@ class StartupReminderSettingsTest(unittest.TestCase):
             self.assertTrue(gui.startup_reminder_enabled(path))
 
     def test_true_when_path_resolution_fails(self):
-        with patch.object(gui, "reminder_settings_path", side_effect=OSError("no env")):
+        with patch.object(gui, "settings_path", side_effect=OSError("no env")):
             self.assertTrue(gui.startup_reminder_enabled())
 
     def test_set_false_creates_parent_and_round_trips(self):
@@ -65,9 +65,9 @@ class StartupReminderSettingsTest(unittest.TestCase):
 
     def test_settings_path_uses_appdata_or_home_fallback(self):
         with patch.dict("os.environ", {"APPDATA": r"C:\Users\me\AppData\Roaming"}, clear=False):
-            self.assertEqual(gui.reminder_settings_path(), Path(r"C:\Users\me\AppData\Roaming") / "ZZMI Mod Manager" / "settings.json")
+            self.assertEqual(gui.settings_path(), Path(r"C:\Users\me\AppData\Roaming") / "ZZMI Mod Manager" / "settings.json")
         with patch.dict("os.environ", {}, clear=True), patch.object(Path, "home", return_value=Path(r"C:\Users\me")):
-            self.assertEqual(gui.reminder_settings_path(), Path(r"C:\Users\me") / "AppData" / "Roaming" / "ZZMI Mod Manager" / "settings.json")
+            self.assertEqual(gui.settings_path(), Path(r"C:\Users\me") / "AppData" / "Roaming" / "ZZMI Mod Manager" / "settings.json")
 
 
 class StartupReminderDialogTest(unittest.TestCase):
