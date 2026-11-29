@@ -14,7 +14,7 @@
 
 ## 1. 接口与缓存
 
-- 新增 `fetch_character_names(url, timeout) -> List[str]`：用 `urllib.request.urlopen` + `json.loads` 解析列表，提取非空 `_sName`；空列表或格式错误抛异常。超时 10 秒。
+- 新增 `fetch_character_names(url, timeout) -> List[str]`：用 `urllib.request.urlopen` + `json.loads` 解析列表，提取非空 `_sName`；空列表或格式错误抛异常。超时 10 秒。请求必须带浏览器 `User-Agent`（`CHARACTER_USER_AGENT`），否则 GameBanana 返回 403。
 - 缓存写入 `%APPDATA%\ZZMI Mod Manager\settings.json` 的 `characters` 键，沿用 `_read_settings` / `_write_settings` 的 read-merge-write + tmp/`os.replace`，不破坏 `favorite_mods` / `show_startup_reminder`。
 - 模块级 `_character_aliases_cache`，启动只读本地缓存，不自动联网；按钮是唯一触发点。按钮成功后重置缓存并 `_refresh_list()`。
 

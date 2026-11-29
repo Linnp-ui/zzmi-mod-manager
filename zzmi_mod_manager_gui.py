@@ -39,6 +39,8 @@ FAVORITE_SETTINGS_KEY = "favorite_mods"
 CHARACTERS_SETTINGS_KEY = "characters"
 GAMEBANANA_CATEGORIES_URL = "https://gamebanana.com/apiv11/ModCategory/30305/SubCategories"
 CHARACTER_FETCH_TIMEOUT = 10
+CHARACTER_USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36")
 
 COLORS = {
     "bg": "#f5f6f8",
@@ -174,7 +176,8 @@ def _alias_variants(name: str) -> List[str]:
 
 def fetch_character_names(url: str = GAMEBANANA_CATEGORIES_URL,
                           timeout: int = CHARACTER_FETCH_TIMEOUT) -> List[str]:
-    with urllib.request.urlopen(url, timeout=timeout) as response:
+    request = urllib.request.Request(url, headers={"User-Agent": CHARACTER_USER_AGENT})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
         data = json.loads(response.read().decode("utf-8"))
     if not isinstance(data, list):
         raise ValueError("角色分类返回格式错误")
@@ -712,6 +715,8 @@ class ModManagerGUI:
                    command=self._refresh_list).pack(side=tk.LEFT, padx=2)
         ttk.Button(toolbar, text="统计",
                    command=self._show_stats).pack(side=tk.LEFT, padx=2)
+        ttk.Button(toolbar, text="角色分类",
+                   command=self._update_characters).pack(side=tk.LEFT, padx=2)
 
         ttk.Label(toolbar, text="搜索").pack(side=tk.RIGHT, padx=2)
         self.search_var = tk.StringVar(value="")
@@ -1046,6 +1051,17 @@ class ModManagerGUI:
             self.status_var.set("已" + new_status + ": " + mod.display_name)
         else:
             self.status_var.set("切换失败: " + mod.display_name)
+
+    def _update_characters(self):
+        """从 GameBanana 拉取官方角色分类并缓存。"""
+        try:
+            names = fetch_character_names()
+            set_character_names(names)
+        except Exception as e:
+            self.status_var.set("角色分类更新失败: " + str(e))
+            return
+        self._refresh_list()
+        self.status_var.set("已更新角色分类: " + str(len(names)) + " 个角色")
 
     def _show_stats(self):
         """显示统计信息"""

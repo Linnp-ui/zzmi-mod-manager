@@ -23,7 +23,8 @@ class CharacterFetchTest(unittest.TestCase):
         with patch.object(gui.urllib.request, "urlopen", return_value=fake_response(payload)) as call:
             names = gui.fetch_character_names()
         self.assertEqual(names, ["Velina Airgid", "Sunna"])
-        self.assertEqual(call.call_args.args[0], gui.GAMEBANANA_CATEGORIES_URL)
+        self.assertEqual(call.call_args.args[0].full_url, gui.GAMEBANANA_CATEGORIES_URL)
+        self.assertEqual(call.call_args.args[0].headers["User-agent"], gui.CHARACTER_USER_AGENT)
         self.assertEqual(call.call_args.kwargs["timeout"], gui.CHARACTER_FETCH_TIMEOUT)
 
     def test_fetch_rejects_bad_json_and_empty_list(self):
@@ -94,3 +95,30 @@ class CharacterCacheTest(unittest.TestCase):
             self.assertEqual(data["favorite_mods"], ["foo"])
             self.assertFalse(data["show_startup_reminder"])
             self.assertIsNone(gui._character_aliases_cache)
+
+
+class CharacterButtonTest(unittest.TestCase):
+    def make_gui(self):
+        obj = object.__new__(gui.ModManagerGUI)
+        obj.status_var = MagicMock()
+        obj.manager = MagicMock()
+        obj._refresh_list = MagicMock()
+        return obj
+
+    def test_update_characters_success_refreshes_and_reports(self):
+        obj = self.make_gui()
+        with patch.object(gui, "fetch_character_names", return_value=["Sunna", "Aria"]), \
+             patch.object(gui, "set_character_names") as save:
+            obj._update_characters()
+        save.assert_called_once_with(["Sunna", "Aria"])
+        obj._refresh_list.assert_called_once_with()
+        obj.status_var.set.assert_called_once_with("已更新角色分类: 2 个角色")
+
+    def test_update_characters_failure_keeps_state(self):
+        obj = self.make_gui()
+        with patch.object(gui, "fetch_character_names", side_effect=OSError("timeout")), \
+             patch.object(gui, "set_character_names") as save:
+            obj._update_characters()
+        save.assert_not_called()
+        obj._refresh_list.assert_not_called()
+        obj.status_var.set.assert_called_once_with("角色分类更新失败: timeout")
