@@ -66,6 +66,9 @@ def _configure_styles(style) -> None:
                     foreground=COLORS["text"], font=FONT_BODY, padding=(10, 4))
     style.configure("Accent.TButton", background=COLORS["accent"],
                     foreground="#ffffff", font=FONT_BODY, padding=(10, 4))
+    style.map("Accent.TButton",
+              background=[("active", "#1d4ed8"), ("pressed", "#1e40af")],
+              foreground=[("active", "#ffffff"), ("pressed", "#ffffff")])
     style.configure("TEntry", fieldbackground=COLORS["surface"],
                     foreground=COLORS["text"], font=FONT_BODY)
     style.configure("Treeview", background=COLORS["surface"],
@@ -616,8 +619,8 @@ class ModManagerGUI:
         self.manager = manager
         self.selected_mod: Optional[Mod] = None
         self.preview_photo = None  # keep reference to avoid GC
-        self.mod_row_index: Dict[str, int] = {}  # mod name -> listbox row
-        self.mod_row_name: Dict[int, str] = {}  # listbox row -> mod name
+        self.mod_row_index: Dict[str, str] = {}  # mod name -> tree iid
+        self.mod_row_name: Dict[str, str] = {}  # tree iid -> mod name
         self.favorites: Set[str] = favorite_mods()
         self._menu_target: Optional[str] = None
 
@@ -666,22 +669,34 @@ class ModManagerGUI:
         content_pane.pack(fill=tk.BOTH, expand=True, pady=5)
 
         # 左侧模块列表
-        list_frame = ttk.LabelFrame(content_pane, text="Mod列表", padding=5)
+        list_frame = ttk.LabelFrame(content_pane, text="Mod 列表", padding=6)
         content_pane.add(list_frame, weight=3)
 
-        # width=42 chars：初始窗格宽约 306px（默认 204px 的 1.5 倍，实测标定）
-        self.mod_listbox = tk.Listbox(list_frame, selectmode=tk.SINGLE, font=self.list_font, activestyle="none", width=42)
-        self.mod_listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self.mod_tree = ttk.Treeview(
+            list_frame,
+            columns=("name", "char"),
+            show="tree headings",
+            selectmode="browse",
+        )
+        self.mod_tree.heading("name", text="名称")
+        self.mod_tree.heading("char", text="角色")
+        self.mod_tree.column("#0", width=24, minwidth=24, stretch=False)
+        self.mod_tree.column("name", width=220, minwidth=140, stretch=True)
+        self.mod_tree.column("char", width=90, minwidth=70, stretch=False, anchor="e")
+        self.mod_tree.tag_configure("group", background=COLORS["group_bg"],
+                                    foreground=COLORS["muted"], font=FONT_TITLE)
+        self.mod_tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
-        scrollbar = ttk.Scrollbar(list_frame, orient=tk.VERTICAL, command=self.mod_listbox.yview)
+        scrollbar = ttk.Scrollbar(list_frame, orient=tk.VERTICAL,
+                                  command=self.mod_tree.yview)
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-        self.mod_listbox.config(yscrollcommand=scrollbar.set)
+        self.mod_tree.config(yscrollcommand=scrollbar.set)
 
-        # 绑定选择事件
-        self.mod_listbox.bind('<<ListboxSelect>>', self._on_select)
-        # 双击切换状态
-        self.mod_listbox.bind('<Double-Button-1>', self._on_double_click)
-        self.mod_listbox.bind('<Button-3>', self._on_right_click)
+        self.mod_tree.bind("<<TreeviewSelect>>", self._on_select)
+        self.mod_tree.bind("<Double-Button-1>", self._on_double_click)
+        self.mod_tree.bind("<Button-3>", self._on_right_click)
+
+        self.dot_enabled, self.dot_disabled = _make_status_dots()
 
         self.context_menu = tk.Menu(self.root, tearoff=0)
         self.context_menu.add_command(label="★ 收藏", command=self._on_favorite_menu)
@@ -745,9 +760,10 @@ class ModManagerGUI:
         self._update_status()
 
     def _update_listbox(self):
-        """更新列表框显示（按角色分组，分组标题行不可操作）"""
-        yview = self.mod_listbox.yview()
-        self.mod_listbox.delete(0, tk.END)
+        """更新列表（按角色分组，组头行不可操作）"""
+        yview = self.mod_tree.yview()
+        for iid in self.mod_tree.get_children():
+            self.mod_tree.delete(iid)
         self.mod_row_index.clear()
         self.mod_row_name.clear()
 
@@ -755,25 +771,26 @@ class ModManagerGUI:
         mods = self.manager.list_mods()
         groups = grouped_mods(mods, self.favorites, query)
 
-        def insert_group_header(char: str, mods_in_group: List[Mod]) -> None:
-            self.mod_listbox.insert(tk.END, "── " + char + " (" + str(len(mods_in_group)) + ") ──")
-
-        def insert_mod_line(mod: Mod) -> int:
-            row = self.mod_listbox.size()
-            status = "启用" if mod.is_enabled else "禁用"
-            self.mod_listbox.insert(tk.END, "[" + status + "] " + mod.display_name)
-            self.mod_row_index[mod.name] = row
-            self.mod_row_name[row] = mod.name
-            return row
-
         for char, mods_in_group in groups:
-            insert_group_header(char, mods_in_group)
+            group_iid = "group:" + char
+            self.mod_tree.insert(
+                "", tk.END, iid=group_iid,
+                values=(char + " (" + str(len(mods_in_group)) + ")", ""),
+                tags=("group",),
+            )
             for mod in mods_in_group:
-                insert_mod_line(mod)
+                iid = mod.name
+                self.mod_tree.insert(
+                    "", tk.END, iid=iid,
+                    image=self.dot_enabled if mod.is_enabled else self.dot_disabled,
+                    values=(mod.display_name, mod.character or "未分类/其他"),
+                )
+                self.mod_row_index[mod.name] = iid
+                self.mod_row_name[iid] = mod.name
 
         # 保持滚动位置（重建列表后视图会回到顶部）
         if yview[0] > 0:
-            self.mod_listbox.yview_moveto(yview[0])
+            self.mod_tree.yview_moveto(yview[0])
 
         # 保持选择并刷新详情面板（切换状态会重命名文件夹，按 display_name 兜底定位）
         target = None
@@ -789,15 +806,17 @@ class ModManagerGUI:
             self._update_detail_panel(None)
 
     def _select_mod_by_name(self, mod_name: str):
-        """根据名称选择mod"""
-        mods = self.manager.list_mods()
-        for mod in mods:
+        """根据名称选择 mod"""
+        for mod in self.manager.list_mods():
             if mod.name == mod_name:
                 row = self.mod_row_index.get(mod_name)
-                if row is not None:
-                    self.mod_listbox.selection_clear(0, tk.END)
-                    self.mod_listbox.selection_set(row)
-                    self.mod_listbox.see(row)
+                if row is not None and self.mod_tree.exists(row):
+                    current = self.mod_tree.selection()
+                    if current:
+                        self.mod_tree.selection_remove(*current)
+                    self.mod_tree.selection_set(row)
+                    self.mod_tree.focus(row)
+                    self.mod_tree.see(row)
                     self.selected_mod = mod
                     self._update_detail_panel(mod)
                     return
@@ -805,12 +824,11 @@ class ModManagerGUI:
         self._update_detail_panel(None)
 
     def _get_selected_mod_or_none(self) -> Optional[Mod]:
-        """根据列表框当前选中行（仅mod行）解析mod，分组标题返回None"""
-        selection = self.mod_listbox.curselection()
+        """根据当前选中行解析 mod（组头返回 None）"""
+        selection = self.mod_tree.selection()
         if not selection:
             return None
-        row = selection[0]
-        mod_name = self.mod_row_name.get(row)
+        mod_name = self.mod_row_name.get(selection[0])
         if not mod_name:
             return None
         return self.manager.get_mod(mod_name)
@@ -833,8 +851,8 @@ class ModManagerGUI:
         self._set_favorite(self._menu_target, self._menu_target not in self.favorites)
 
     def _on_right_click(self, event):
-        row = self.mod_listbox.nearest(event.y)
-        mod_name = self.mod_row_name.get(row) if row >= 0 else None
+        iid = self.mod_tree.identify_row(event.y)
+        mod_name = self.mod_row_name.get(iid) if iid else None
         if not mod_name:
             return  # 组头/空白：不弹菜单
         mod = self.manager.get_mod(mod_name)

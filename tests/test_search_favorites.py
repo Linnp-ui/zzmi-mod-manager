@@ -135,8 +135,12 @@ class GuiWiringTest(unittest.TestCase):
         gui_obj.selected_mod = None
         gui_obj.mod_row_index = {}
         gui_obj.mod_row_name = {}
-        gui_obj.mod_listbox = MagicMock()
-        gui_obj.mod_listbox.yview.return_value = (0.0, 1.0)
+        gui_obj.mod_tree = MagicMock()
+        gui_obj.mod_tree.yview.return_value = (0.0, 1.0)
+        gui_obj.mod_tree.get_children.return_value = []
+        gui_obj.mod_tree.identify_row.return_value = ""
+        gui_obj.dot_enabled = MagicMock()
+        gui_obj.dot_disabled = MagicMock()
         gui_obj.manager = MagicMock()
         gui_obj.status_var = MagicMock()
         gui_obj.search_var = MagicMock()
@@ -170,8 +174,8 @@ class GuiWiringTest(unittest.TestCase):
 
     def test_right_click_mod_shows_toggle_menu(self):
         obj = self.make_gui()
-        obj.mod_listbox.nearest.return_value = 3
-        obj.mod_row_name[3] = "DISABLED_foo"
+        obj.mod_tree.identify_row.return_value = "DISABLED_foo"
+        obj.mod_row_name["DISABLED_foo"] = "DISABLED_foo"
         mod = SimpleNamespace(base_name="foo")
         obj.manager.get_mod.return_value = mod
         obj._select_mod_by_name = MagicMock()
@@ -184,7 +188,14 @@ class GuiWiringTest(unittest.TestCase):
 
     def test_right_click_header_opens_nothing(self):
         obj = self.make_gui()
-        obj.mod_listbox.nearest.return_value = 0
+        obj.mod_tree.identify_row.return_value = ""
+        obj._on_right_click(SimpleNamespace(y=5, x_root=1, y_root=2))
+        obj.context_menu.entryconfigure.assert_not_called()
+        obj.context_menu.tk_popup.assert_not_called()
+
+    def test_right_click_group_header_opens_nothing(self):
+        obj = self.make_gui()
+        obj.mod_tree.identify_row.return_value = "group:Vivian"
         obj._on_right_click(SimpleNamespace(y=5, x_root=1, y_root=2))
         obj.context_menu.entryconfigure.assert_not_called()
         obj.context_menu.tk_popup.assert_not_called()
@@ -192,8 +203,8 @@ class GuiWiringTest(unittest.TestCase):
     def test_favorite_menu_toggles_already_favorite_mod(self):
         obj = self.make_gui()
         obj.favorites = {"foo"}
-        obj.mod_listbox.nearest.return_value = 3
-        obj.mod_row_name[3] = "DISABLED_foo"
+        obj.mod_tree.identify_row.return_value = "DISABLED_foo"
+        obj.mod_row_name["DISABLED_foo"] = "DISABLED_foo"
         obj.manager.get_mod.return_value = SimpleNamespace(base_name="foo")
         obj._select_mod_by_name = MagicMock()
         obj._update_listbox = MagicMock()
@@ -208,15 +219,21 @@ class GuiWiringTest(unittest.TestCase):
         obj = self.make_gui()
         obj.favorites = {"fav"}
         obj.search_var.get.return_value = ""
-        fav = SimpleNamespace(name="fav", display_name="Alice", character="Vivian", is_enabled=True,
-                              base_name="fav")
-        plain = SimpleNamespace(name="plain", display_name="Plain", character="Vivian", is_enabled=False,
-                                base_name="plain")
+        fav = SimpleNamespace(name="fav", display_name="Alice", character="Vivian",
+                              is_enabled=True, base_name="fav")
+        plain = SimpleNamespace(name="plain", display_name="Plain", character="Vivian",
+                                is_enabled=False, base_name="plain")
         obj.manager.list_mods.return_value = [plain, fav]
         inserts = []
-        obj.mod_listbox.insert.side_effect = lambda end, text: inserts.append(text)
+        obj.mod_tree.insert.side_effect = lambda *args, **kwargs: inserts.append(kwargs)
         obj._update_listbox()
-        self.assertEqual(inserts[0], "── ★ 收藏 (1) ──")
-        self.assertEqual(inserts[1], "[启用] Alice")
-        self.assertEqual(inserts[2], "── Vivian (1) ──")
-        self.assertEqual(inserts[3], "[禁用] Plain")
+        self.assertEqual(inserts[0]["iid"], "group:★ 收藏")
+        self.assertEqual(inserts[0]["values"], ("★ 收藏 (1)", ""))
+        self.assertEqual(inserts[0]["tags"], ("group",))
+        self.assertEqual(inserts[1]["iid"], "fav")
+        self.assertEqual(inserts[1]["image"], obj.dot_enabled)
+        self.assertEqual(inserts[1]["values"], ("Alice", "Vivian"))
+        self.assertEqual(inserts[2]["iid"], "group:Vivian")
+        self.assertEqual(inserts[3]["iid"], "plain")
+        self.assertEqual(inserts[3]["image"], obj.dot_disabled)
+        self.assertEqual(obj.mod_row_name["fav"], "fav")
