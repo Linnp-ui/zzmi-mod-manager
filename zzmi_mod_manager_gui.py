@@ -44,8 +44,8 @@ def reminder_settings_path() -> Path:
 
 
 def startup_reminder_enabled(settings_path: Optional[Path] = None) -> bool:
-    path = Path(settings_path) if settings_path is not None else reminder_settings_path()
     try:
+        path = Path(settings_path) if settings_path is not None else reminder_settings_path()
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
         if not isinstance(data, dict):
@@ -82,9 +82,11 @@ def show_startup_reminder(root: "tk.Tk") -> None:
         tk.Checkbutton(dialog, text="以后不再提醒", variable=dont_remind).pack(anchor=tk.W, padx=12, pady=(0, 8))
 
         def on_ok():
-            if dont_remind.get():
-                set_startup_reminder_enabled(False)
-            dialog.destroy()
+            try:
+                if dont_remind.get():
+                    set_startup_reminder_enabled(False)
+            finally:
+                dialog.destroy()
 
         ttk.Button(dialog, text="知道了", command=on_ok).pack(pady=(0, 10))
 

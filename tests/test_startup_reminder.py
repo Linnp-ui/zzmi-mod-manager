@@ -45,6 +45,10 @@ class StartupReminderSettingsTest(unittest.TestCase):
             path.mkdir()
             self.assertTrue(gui.startup_reminder_enabled(path))
 
+    def test_true_when_path_resolution_fails(self):
+        with patch.object(gui, "reminder_settings_path", side_effect=OSError("no env")):
+            self.assertTrue(gui.startup_reminder_enabled())
+
     def test_set_false_creates_parent_and_round_trips(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "nested" / "settings.json"
@@ -93,6 +97,23 @@ class StartupReminderDialogTest(unittest.TestCase):
         dialog.transient.assert_called_once_with(root)
         dialog.grab_set.assert_called_once_with()
         dialog.wait_window.assert_called_once_with(dialog)
+
+    def test_save_failure_still_destroys_dialog_and_propagates(self):
+        dialog = MagicMock()
+        check_var = MagicMock()
+        check_var.get.return_value = True
+        with patch.object(gui.tk, "Toplevel", return_value=dialog), \
+             patch.object(gui.tk, "Label"), \
+             patch.object(gui.tk, "Checkbutton"), \
+             patch.object(gui.tk, "BooleanVar", return_value=check_var), \
+             patch.object(gui.ttk, "Button") as button, \
+             patch.object(gui, "startup_reminder_enabled", return_value=True), \
+             patch.object(gui, "set_startup_reminder_enabled", side_effect=OSError("read-only")):
+            gui.show_startup_reminder(object())
+            callback = button.call_args.kwargs["command"]
+            with self.assertRaises(OSError):
+                callback()
+        dialog.destroy.assert_called_once_with()
 
     def test_unchecked_ok_destroys_without_saving(self):
         dialog = MagicMock()
