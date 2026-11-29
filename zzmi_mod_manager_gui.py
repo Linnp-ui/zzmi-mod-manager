@@ -673,14 +673,13 @@ class ModManagerGUI:
 
         self.mod_tree = ttk.Treeview(
             list_frame,
-            columns=("name", "char"),
+            columns=("char",),
             show="tree headings",
             selectmode="browse",
         )
-        self.mod_tree.heading("name", text="名称")
+        self.mod_tree.heading("#0", text="名称")
         self.mod_tree.heading("char", text="角色")
-        self.mod_tree.column("#0", width=24, minwidth=24, stretch=False)
-        self.mod_tree.column("name", width=220, minwidth=140, stretch=True)
+        self.mod_tree.column("#0", width=240, minwidth=160, stretch=True)
         self.mod_tree.column("char", width=90, minwidth=70, stretch=False, anchor="e")
         self.mod_tree.tag_configure("group", background=COLORS["group_bg"],
                                     foreground=COLORS["muted"], font=FONT_TITLE)
@@ -779,7 +778,8 @@ class ModManagerGUI:
             group_iid = "group:" + char
             self.mod_tree.insert(
                 "", tk.END, iid=group_iid,
-                values=(char + " (" + str(len(mods_in_group)) + ")", ""),
+                text=char + " (" + str(len(mods_in_group)) + ")",
+                values=("",),
                 tags=("group",),
             )
             for mod in mods_in_group:
@@ -787,8 +787,8 @@ class ModManagerGUI:
                 self.mod_tree.insert(
                     "", tk.END, iid=iid,
                     image=self.dot_enabled if mod.is_enabled else self.dot_disabled,
-                    values=(("★ " if mod.base_name in self.favorites else "") + mod.display_name,
-                            mod.character or "未分类/其他"),
+                    text=("★ " if mod.base_name in self.favorites else "") + mod.display_name,
+                    values=(mod.character or "未分类/其他",),
                 )
                 self.mod_row_index[mod.name] = iid
                 self.mod_row_name[iid] = mod.name
