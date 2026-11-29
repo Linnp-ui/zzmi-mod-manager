@@ -26,7 +26,7 @@ if sys.platform == 'win32':
 
 try:
     import tkinter as tk
-    from tkinter import ttk, messagebox, scrolledtext
+    from tkinter import ttk, scrolledtext
     TKINTER_AVAILABLE = True
 except ImportError:
     TKINTER_AVAILABLE = False
@@ -46,6 +46,7 @@ COLORS = {
     "bg": "#f5f6f8",
     "surface": "#ffffff",
     "border": "#e5e7eb",
+    "divider": "#cbd5e1",
     "heading_bg": "#eef1f5",
     "group_bg": "#dbeafe",
     "group_text": "#1d4ed8",
@@ -55,16 +56,17 @@ COLORS = {
     "success": "#10b981",
     "disabled": "#9ca3af",
 }
-FONT_BODY = ("Segoe UI", 10)
-FONT_TITLE = ("Segoe UI", 10, "bold")
-FONT_SMALL = ("Segoe UI", 9)
-FONT_MONO = ("Consolas", 10)
+FONT_BODY = ("Segoe UI", 11)
+FONT_TITLE = ("Segoe UI", 11, "bold")
+FONT_SMALL = ("Segoe UI", 10)
+FONT_MONO = ("Consolas", 11)
 
 
 def _configure_styles(style) -> None:
     """统一 ttk 控件皮肤；传入 style 便于无 Tk 环境下测试。"""
     style.theme_use("clam")
     style.configure("TFrame", background=COLORS["bg"])
+    style.configure("TPanedwindow", background=COLORS["divider"])
     style.configure("TLabelframe", background=COLORS["bg"], bordercolor=COLORS["border"])
     style.configure("TLabelframe.Label", background=COLORS["bg"],
                     foreground=COLORS["muted"], font=FONT_SMALL)
@@ -713,9 +715,7 @@ class ModManagerGUI:
 
         ttk.Button(toolbar, text="↻ 刷新", style="Accent.TButton",
                    command=self._refresh_list).pack(side=tk.LEFT, padx=2)
-        ttk.Button(toolbar, text="统计",
-                   command=self._show_stats).pack(side=tk.LEFT, padx=2)
-        ttk.Button(toolbar, text="角色分类",
+        ttk.Button(toolbar, text="更新角色分类",
                    command=self._update_characters).pack(side=tk.LEFT, padx=2)
 
         ttk.Label(toolbar, text="搜索").pack(side=tk.RIGHT, padx=2)
@@ -728,9 +728,11 @@ class ModManagerGUI:
         content_pane = ttk.PanedWindow(main_frame, orient=tk.HORIZONTAL)
         content_pane.pack(fill=tk.BOTH, expand=True, pady=5)
 
-        # 左侧模块列表
-        list_frame = ttk.LabelFrame(content_pane, text="Mod 列表", padding=6)
+        # 左侧模块列表（无边框，右边界交给分割线）
+        list_frame = ttk.Frame(content_pane, padding=6)
         content_pane.add(list_frame, weight=3)
+        ttk.Label(list_frame, text="Mod 列表", font=FONT_SMALL,
+                  foreground=COLORS["muted"]).pack(anchor=tk.W)
 
         self.mod_tree = ttk.Treeview(
             list_frame,
@@ -761,9 +763,11 @@ class ModManagerGUI:
         self.context_menu = tk.Menu(self.root, tearoff=0)
         self.context_menu.add_command(label="★ 收藏", command=self._on_favorite_menu)
 
-        # 右侧详情面板
-        detail_frame = ttk.LabelFrame(content_pane, text="Mod信息", padding=8)
-        content_pane.add(detail_frame, weight=2)
+        # 右侧详情面板（左侧留白，标题不贴分割线）
+        detail_wrap = ttk.Frame(content_pane, padding=(10, 0, 0, 0))
+        content_pane.add(detail_wrap, weight=2)
+        detail_frame = ttk.LabelFrame(detail_wrap, text="Mod信息", padding=8)
+        detail_frame.pack(fill=tk.BOTH, expand=True)
 
         self.preview_label = tk.Label(
             detail_frame,
@@ -1062,18 +1066,6 @@ class ModManagerGUI:
             return
         self._refresh_list()
         self.status_var.set("已更新角色分类: " + str(len(names)) + " 个角色")
-
-    def _show_stats(self):
-        """显示统计信息"""
-        stats = self.manager.get_statistics()
-        message = "Mod统计信息:\n"
-        message += "========\n"
-        message += "总Mod数: " + str(stats['total']) + "\n"
-        message += "已启用: " + str(stats['enabled']) + "\n"
-        message += "已禁用: " + str(stats['disabled']) + "\n"
-        message += "总大小: " + stats['size'] + "\n"
-        message += "========\n"
-        messagebox.showinfo("统计信息", message)
 
     def _on_closing(self):
         """关闭窗口时的处理"""

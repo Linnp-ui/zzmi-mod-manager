@@ -13,8 +13,8 @@ class ThemeTest(unittest.TestCase):
     def test_palette_and_fonts_defined(self):
         self.assertEqual(gui.COLORS["accent"], "#2563eb")
         self.assertEqual(gui.COLORS["success"], "#10b981")
-        self.assertEqual(gui.FONT_BODY, ("Segoe UI", 10))
-        self.assertEqual(gui.FONT_MONO, ("Consolas", 10))
+        self.assertEqual(gui.FONT_BODY, ("Segoe UI", 11))
+        self.assertEqual(gui.FONT_MONO, ("Consolas", 11))
 
     def test_group_header_is_visually_distinct_from_mod_rows(self):
         self.assertEqual(gui.COLORS["heading_bg"], "#eef1f5")
