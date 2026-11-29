@@ -49,9 +49,9 @@ def _read_settings(path_override: Optional[Path] = None) -> dict:
         path = Path(path_override) if path_override is not None else settings_path()
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except Exception:
+    except (FileNotFoundError, json.JSONDecodeError, UnicodeDecodeError):
         return {}
+    return data if isinstance(data, dict) else {}
 
 
 def _write_settings(path_override: Optional[Path], data: dict) -> None:
@@ -64,7 +64,10 @@ def _write_settings(path_override: Optional[Path], data: dict) -> None:
 
 
 def startup_reminder_enabled(path_override: Optional[Path] = None) -> bool:
-    return _read_settings(path_override).get(REMINDER_SETTINGS_KEY, True) is not False
+    try:
+        return _read_settings(path_override).get(REMINDER_SETTINGS_KEY, True) is not False
+    except Exception:
+        return True
 
 
 def set_startup_reminder_enabled(enabled: bool, path_override: Optional[Path] = None) -> None:
@@ -73,16 +76,23 @@ def set_startup_reminder_enabled(enabled: bool, path_override: Optional[Path] = 
     _write_settings(path_override, data)
 
 
-def favorite_mods(path_override: Optional[Path] = None) -> Set[str]:
-    value = _read_settings(path_override).get(FAVORITE_SETTINGS_KEY, [])
+def _favorites_from_data(data: dict) -> Set[str]:
+    value = data.get(FAVORITE_SETTINGS_KEY, [])
     if not isinstance(value, list):
         return set()
     return {name for name in value if isinstance(name, str)}
 
 
+def favorite_mods(path_override: Optional[Path] = None) -> Set[str]:
+    try:
+        return _favorites_from_data(_read_settings(path_override))
+    except Exception:
+        return set()
+
+
 def set_mod_favorite(name: str, favorite: bool, path_override: Optional[Path] = None) -> None:
     data = _read_settings(path_override)
-    current = favorite_mods(path_override)
+    current = _favorites_from_data(data)
     if favorite:
         current.add(name)
     else:
