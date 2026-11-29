@@ -36,6 +36,56 @@ REMINDER_SETTINGS_KEY = "show_startup_reminder"
 REMINDER_APP_NAME = "ZZMI Mod Manager"
 FAVORITE_SETTINGS_KEY = "favorite_mods"
 
+COLORS = {
+    "bg": "#f5f6f8",
+    "surface": "#ffffff",
+    "border": "#e5e7eb",
+    "group_bg": "#eef1f5",
+    "text": "#1f2937",
+    "muted": "#6b7280",
+    "accent": "#2563eb",
+    "success": "#10b981",
+    "disabled": "#9ca3af",
+}
+FONT_BODY = ("Segoe UI", 10)
+FONT_TITLE = ("Segoe UI", 10, "bold")
+FONT_SMALL = ("Segoe UI", 9)
+FONT_MONO = ("Consolas", 10)
+
+
+def _configure_styles(style) -> None:
+    """统一 ttk 控件皮肤；传入 style 便于无 Tk 环境下测试。"""
+    style.theme_use("clam")
+    style.configure("TFrame", background=COLORS["bg"])
+    style.configure("TLabelframe", background=COLORS["bg"], bordercolor=COLORS["border"])
+    style.configure("TLabelframe.Label", background=COLORS["bg"],
+                    foreground=COLORS["muted"], font=FONT_SMALL)
+    style.configure("TLabel", background=COLORS["bg"],
+                    foreground=COLORS["text"], font=FONT_BODY)
+    style.configure("TButton", background=COLORS["surface"],
+                    foreground=COLORS["text"], font=FONT_BODY, padding=(10, 4))
+    style.configure("Accent.TButton", background=COLORS["accent"],
+                    foreground="#ffffff", font=FONT_BODY, padding=(10, 4))
+    style.configure("TEntry", fieldbackground=COLORS["surface"],
+                    foreground=COLORS["text"], font=FONT_BODY)
+    style.configure("Treeview", background=COLORS["surface"],
+                    fieldbackground=COLORS["surface"], foreground=COLORS["text"],
+                    font=FONT_BODY, rowheight=24, borderwidth=0)
+    style.configure("Treeview.Heading", background=COLORS["group_bg"],
+                    foreground=COLORS["muted"], font=FONT_SMALL, relief="flat")
+    style.configure("Vertical.TScrollbar", background=COLORS["border"],
+                    troughcolor=COLORS["bg"])
+
+
+def _make_status_dots() -> Tuple[object, object]:
+    """生成绿色/灰色小圆点图，供 Treeview #0 列使用。"""
+    def dot(color):
+        image = tk.PhotoImage(width=8, height=8)
+        image.put(color, (2, 2, 5, 5))
+        return image
+
+    return dot(COLORS["success"]), dot(COLORS["disabled"])
+
 
 def settings_path() -> Path:
     appdata = os.environ.get("APPDATA")
@@ -111,11 +161,15 @@ def show_startup_reminder(root: "tk.Tk") -> None:
         dialog.transient(root)
         dialog.grab_set()
         dialog.resizable(False, False)
+        dialog.configure(bg=COLORS["bg"])
 
-        tk.Label(dialog, text=STARTUP_REMINDER_TEXT, justify=tk.LEFT, wraplength=360, padx=12, pady=10).pack(fill=tk.X)
+        tk.Label(dialog, text=STARTUP_REMINDER_TEXT, justify=tk.LEFT, wraplength=360, padx=12, pady=10,
+                 font=FONT_BODY, bg=COLORS["bg"], fg=COLORS["text"]).pack(fill=tk.X)
 
         dont_remind = tk.BooleanVar(master=dialog, value=False)
-        tk.Checkbutton(dialog, text="以后不再提醒", variable=dont_remind).pack(anchor=tk.W, padx=12, pady=(0, 8))
+        tk.Checkbutton(dialog, text="以后不再提醒", variable=dont_remind,
+                       font=FONT_BODY, bg=COLORS["bg"], fg=COLORS["text"],
+                       activebackground=COLORS["bg"], selectcolor=COLORS["surface"]).pack(anchor=tk.W, padx=12, pady=(0, 8))
 
         def on_ok():
             try:
@@ -124,7 +178,7 @@ def show_startup_reminder(root: "tk.Tk") -> None:
             finally:
                 dialog.destroy()
 
-        ttk.Button(dialog, text="知道了", command=on_ok).pack(pady=(0, 10))
+        ttk.Button(dialog, text="知道了", style="Accent.TButton", command=on_ok).pack(pady=(0, 10))
 
         dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
 
@@ -571,6 +625,9 @@ class ModManagerGUI:
         self.root.title("ZZMI Mod Manager")
         self.root.geometry("1100x840")
         self.root.minsize(900, 550)
+
+        # 统一皮肤（先于控件创建，ttk 样式才能生效）
+        _configure_styles(ttk.Style())
 
         # 创建主框架
         self._create_widgets()
