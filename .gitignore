@@ -5,6 +5,12 @@ __pycache__/
 *.lnk
 Backups/
 
+# build outputs (PyInstaller); release assets are uploaded to GitHub Releases, not committed
+dist/
+build/
+*.spec
+*.exe
+
 # never commit XXMI/ZZMI game data
 ZZMI/
 XXMI Launcher Config.json

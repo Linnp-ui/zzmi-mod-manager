@@ -749,9 +749,9 @@ def main():
         # 在没有GUI的情况下显示错误
         print("Error: " + str(e))
         print("Please ensure XXMI Launcher is properly installed")
-        # 回退到控制台模式
-        import subprocess
-        subprocess.call([sys.executable, "zzmi_mod_manager_simple.py"])
+        # 回退到控制台模式（同进程调用，避免 PyInstaller exe 找不到脚本）
+        from zzmi_mod_manager_simple import main as simple_main
+        simple_main()
         sys.exit(1)
     except Exception as e:
         print("Error: " + str(e))

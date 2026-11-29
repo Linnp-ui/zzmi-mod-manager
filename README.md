@@ -1,7 +1,7 @@
 # ZZMI Mod Manager
 
 Standalone Tkinter GUI for managing ZZMI (Zenless Zone Zero) mods in XXMI Launcher.
-Single entry point: `zzmi_mod_manager_gui.py`. **No CLI** — the script takes no arguments.
+GUI entry point: `zzmi_mod_manager_gui.py`; it takes no arguments. Separate stdlib-only CLI fallback: `zzmi_mod_manager_simple.py`.
 
 ## Requirements
 
@@ -63,10 +63,33 @@ Mods are renamed under `ZZMI/Mods`:
 `<XXMI Launcher>/Backups/mods_backup_YYYYMMDD_HHMMSS/Mods` and writes `backup_info.json`.
 It is **not wired to a GUI button** in this script. There is **no restore** in this script.
 
+## CLI fallback
+
+`python zzmi_mod_manager_simple.py` prints a quick mod list (`[启用]/[禁用]`, `Total/Enabled/Disabled`) and **does not modify mods**.
+On `FileNotFoundError`, `zzmi_mod_manager_gui.main()` calls `zzmi_mod_manager_simple.main()` **in-process** (not `subprocess`),
+so the PyInstaller exe does not need a separate `.py` file. No `zzmi_mod_manager.py`; `zzmi_mod_manager_simple.py` is included.
+
+## Build Windows executable / GitHub Release
+
+GitHub Releases can host `.exe` assets; it does **not** build them. `.github/workflows/build.yml` builds on `windows-latest`
+(`workflow_dispatch` or `v*` tag) and uploads `ZZMI-Mod-Manager-Windows`. Locally:
+
+```powershell
+python -m pip install pyinstaller
+python -m PyInstaller --onefile --windowed --name "ZZMI Mod Manager" zzmi_mod_manager_gui.py
+```
+
+Output: `dist\ZZMI Mod Manager.exe`; `zzmi_mod_manager_simple.py` is bundled. Runtime still needs XXMI Launcher `ZZMI\Mods`; close XXMI Launcher.
+Unsigned exe may trigger Windows SmartScreen. `dist/`, `build/`, `*.spec`, `*.exe` are gitignored; exe is a release asset, not committed.
+
+```powershell
+git tag v1.0.0
+git push origin v1.0.0
+gh release create v1.0.0 "dist\ZZMI Mod Manager.exe#Windows x64" --title "ZZMI Mod Manager v1.0.0"
+```
+
 ## Notes / known limitations
 
-- No CLI arguments; no `zzmi_mod_manager.py`.
-- `main()` falls back to `subprocess.call([sys.executable, "zzmi_mod_manager_simple.py"])` on
-  `FileNotFoundError`, but `zzmi_mod_manager_simple.py` is **not included** in this repo.
+- GUI takes no CLI arguments; no `zzmi_mod_manager.py`.
 - On Windows, stdout/stderr are reconfigured to UTF-8 with `errors='replace'`.
 - UI strings are Chinese; fonts use `SimSun`.
