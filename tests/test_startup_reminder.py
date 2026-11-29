@@ -111,6 +111,20 @@ class StartupReminderDialogTest(unittest.TestCase):
         save.assert_not_called()
         dialog.destroy.assert_called_once_with()
 
+    def test_main_schedules_startup_reminder_before_mainloop(self):
+        root = MagicMock()
+        manager = MagicMock()
+        with patch.object(gui.tk, "Tk", return_value=root), \
+             patch.object(gui, "ModManager", return_value=manager), \
+             patch.object(gui, "ModManagerGUI", return_value=MagicMock()), \
+             patch.object(gui, "show_startup_reminder") as show:
+            gui.main()
+            root.after.assert_called_once_with(0, gui.show_startup_reminder, root)
+        root.mainloop.assert_called_once_with()
+        show.assert_not_called()
+        names = [call[0] for call in root.method_calls]
+        self.assertLess(names.index("after"), names.index("mainloop"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -806,6 +806,9 @@ def main():
         # 创建GUI
         app = ModManagerGUI(root, manager)
 
+        # 启动后弹出启动提醒
+        root.after(0, show_startup_reminder, root)
+
         # 启动主循环
         root.mainloop()
 
