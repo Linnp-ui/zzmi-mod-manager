@@ -65,6 +65,36 @@ def set_startup_reminder_enabled(enabled: bool, settings_path: Optional[Path] = 
     os.replace(tmp_path, path)
 
 
+def show_startup_reminder(root: "tk.Tk") -> None:
+    if not startup_reminder_enabled():
+        return
+
+    try:
+        dialog = tk.Toplevel(root)
+        dialog.title("运行提醒")
+        dialog.transient(root)
+        dialog.grab_set()
+        dialog.resizable(False, False)
+
+        tk.Label(dialog, text=STARTUP_REMINDER_TEXT, justify=tk.LEFT, wraplength=360, padx=12, pady=10).pack(fill=tk.X)
+
+        dont_remind = tk.BooleanVar(master=dialog, value=False)
+        tk.Checkbutton(dialog, text="以后不再提醒", variable=dont_remind).pack(anchor=tk.W, padx=12, pady=(0, 8))
+
+        def on_ok():
+            if dont_remind.get():
+                set_startup_reminder_enabled(False)
+            dialog.destroy()
+
+        ttk.Button(dialog, text="知道了", command=on_ok).pack(pady=(0, 10))
+
+        dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+    except Exception:
+        return
+
+    dialog.wait_window(dialog)
+
+
 _ARROW_NAMES = ("vk_up", "vk_down", "vk_left", "vk_right", "vk_rbutton")
 
 

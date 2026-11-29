@@ -3,7 +3,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -64,6 +64,52 @@ class StartupReminderSettingsTest(unittest.TestCase):
             self.assertEqual(gui.reminder_settings_path(), Path(r"C:\Users\me\AppData\Roaming") / "ZZMI Mod Manager" / "settings.json")
         with patch.dict("os.environ", {}, clear=True), patch.object(Path, "home", return_value=Path(r"C:\Users\me")):
             self.assertEqual(gui.reminder_settings_path(), Path(r"C:\Users\me") / "AppData" / "Roaming" / "ZZMI Mod Manager" / "settings.json")
+
+
+class StartupReminderDialogTest(unittest.TestCase):
+    def test_noop_when_disabled(self):
+        with patch.object(gui, "startup_reminder_enabled", return_value=False), \
+             patch.object(gui.tk, "Toplevel") as toplevel:
+            gui.show_startup_reminder(object())
+        toplevel.assert_not_called()
+
+    def test_checked_ok_persists_false_and_destroys_dialog(self):
+        root = object()
+        dialog = MagicMock()
+        check_var = MagicMock()
+        check_var.get.return_value = True
+        with patch.object(gui.tk, "Toplevel", return_value=dialog), \
+             patch.object(gui.tk, "Label"), \
+             patch.object(gui.tk, "Checkbutton"), \
+             patch.object(gui.tk, "BooleanVar", return_value=check_var), \
+             patch.object(gui.ttk, "Button") as button, \
+             patch.object(gui, "startup_reminder_enabled", return_value=True), \
+             patch.object(gui, "set_startup_reminder_enabled") as save:
+            gui.show_startup_reminder(root)
+            callback = button.call_args.kwargs["command"]
+            callback()
+        save.assert_called_once_with(False)
+        dialog.destroy.assert_called_once_with()
+        dialog.transient.assert_called_once_with(root)
+        dialog.grab_set.assert_called_once_with()
+        dialog.wait_window.assert_called_once_with(dialog)
+
+    def test_unchecked_ok_destroys_without_saving(self):
+        dialog = MagicMock()
+        check_var = MagicMock()
+        check_var.get.return_value = False
+        with patch.object(gui.tk, "Toplevel", return_value=dialog), \
+             patch.object(gui.tk, "Label"), \
+             patch.object(gui.tk, "Checkbutton"), \
+             patch.object(gui.tk, "BooleanVar", return_value=check_var), \
+             patch.object(gui.ttk, "Button") as button, \
+             patch.object(gui, "startup_reminder_enabled", return_value=True), \
+             patch.object(gui, "set_startup_reminder_enabled") as save:
+            gui.show_startup_reminder(object())
+            callback = button.call_args.kwargs["command"]
+            callback()
+        save.assert_not_called()
+        dialog.destroy.assert_called_once_with()
 
 
 if __name__ == "__main__":
