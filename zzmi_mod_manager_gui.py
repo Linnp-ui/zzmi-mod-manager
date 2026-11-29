@@ -16,6 +16,7 @@ from typing import Dict, List, Optional, Set, Tuple
 import configparser
 import io
 import re
+import urllib.request
 
 # Fix encoding issues on Windows
 if sys.platform == 'win32':
@@ -35,6 +36,9 @@ STARTUP_REMINDER_TEXT = "修改 mod 前请关闭 XXMI Launcher，避免文件锁
 REMINDER_SETTINGS_KEY = "show_startup_reminder"
 REMINDER_APP_NAME = "ZZMI Mod Manager"
 FAVORITE_SETTINGS_KEY = "favorite_mods"
+CHARACTERS_SETTINGS_KEY = "characters"
+GAMEBANANA_CATEGORIES_URL = "https://gamebanana.com/apiv11/ModCategory/30305/SubCategories"
+CHARACTER_FETCH_TIMEOUT = 10
 
 COLORS = {
     "bg": "#f5f6f8",
@@ -154,6 +158,56 @@ def set_mod_favorite(name: str, favorite: bool, path_override: Optional[Path] = 
         current.discard(name)
     data[FAVORITE_SETTINGS_KEY] = sorted(current)
     _write_settings(path_override, data)
+
+
+_character_aliases_cache: Optional[List[Tuple[str, str]]] = None
+
+
+def _alias_variants(name: str) -> List[str]:
+    """官方角色名的匹配别名：全名、去空格拼接、首词，均小写。"""
+    raw = name.strip()
+    if not raw:
+        return []
+    variants = {raw.lower(), raw.replace(" ", "").lower(), raw.split()[0].lower()}
+    return [v for v in variants if v]
+
+
+def fetch_character_names(url: str = GAMEBANANA_CATEGORIES_URL,
+                          timeout: int = CHARACTER_FETCH_TIMEOUT) -> List[str]:
+    with urllib.request.urlopen(url, timeout=timeout) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    if not isinstance(data, list):
+        raise ValueError("角色分类返回格式错误")
+    names = [item["_sName"] for item in data
+             if isinstance(item, dict) and isinstance(item.get("_sName"), str)
+             and item["_sName"].strip()]
+    if not names:
+        raise ValueError("角色分类列表为空")
+    return names
+
+
+def set_character_names(names: List[str]) -> None:
+    global _character_aliases_cache
+    data = _read_settings()
+    data[CHARACTERS_SETTINGS_KEY] = list(names)
+    _write_settings(None, data)
+    _character_aliases_cache = None
+
+
+def character_aliases() -> List[Tuple[str, str]]:
+    """官方别名在前，硬编码别名兜底；结果缓存到模块级变量。"""
+    global _character_aliases_cache
+    if _character_aliases_cache is None:
+        aliases: List[Tuple[str, str]] = []
+        names = _read_settings().get(CHARACTERS_SETTINGS_KEY, [])
+        if isinstance(names, list):
+            for name in names:
+                if isinstance(name, str) and name.strip():
+                    for alias in _alias_variants(name):
+                        aliases.append((alias, name.strip()))
+        aliases.extend(Mod.CHARACTER_ALIASES)
+        _character_aliases_cache = aliases
+    return _character_aliases_cache
 
 
 def show_startup_reminder(root: "tk.Tk") -> None:
@@ -306,7 +360,7 @@ class Mod:
         lowered = [t.strip().lower() for t in texts if isinstance(t, str) and t.strip()]
         best_len = 0
         best_char = ""
-        for alias, char in self.CHARACTER_ALIASES:
+        for alias, char in character_aliases():
             al = alias.strip().lower()
             if not al:
                 continue
