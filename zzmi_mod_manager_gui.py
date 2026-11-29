@@ -407,7 +407,7 @@ def mod_matches_query(mod, query: str) -> bool:
     q = query.strip().lower()
     if not q:
         return True
-    return q in mod.display_name.lower() or q in mod.character.lower()
+    return q in mod.display_name.lower() or q in (mod.character or "").lower()
 
 
 def grouped_mods(mods: List[Mod], favorites: Set[str], query: str = "") -> List[Tuple[str, List[Mod]]]:

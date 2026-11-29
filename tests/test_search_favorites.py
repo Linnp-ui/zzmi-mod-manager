@@ -89,6 +89,10 @@ class SearchGroupingTest(unittest.TestCase):
         self.assertEqual(gui.mod_base_name("DISABLED_foo"), "foo")
         self.assertEqual(gui.mod_base_name("foo"), "foo")
 
+    def test_mod_base_name_from_folder_name(self):
+        mod = gui.Mod(Path("DISABLED_foo"))
+        self.assertEqual(mod.base_name, "foo")
+
     def test_matches_query_is_case_insensitive_on_name_and_character(self):
         mod = self.make_mod("Alice Outfit", "Vivian")
         self.assertTrue(gui.mod_matches_query(mod, "alice"))
@@ -96,6 +100,11 @@ class SearchGroupingTest(unittest.TestCase):
         self.assertTrue(gui.mod_matches_query(mod, "  Alice  "))
         self.assertTrue(gui.mod_matches_query(mod, ""))
         self.assertFalse(gui.mod_matches_query(mod, "nope"))
+
+    def test_matches_query_tolerates_missing_character(self):
+        mod = SimpleNamespace(display_name="Foo", character=None, base_name="foo")
+        self.assertFalse(gui.mod_matches_query(mod, "vivian"))
+        self.assertEqual(gui.grouped_mods([mod], set(), "vivian"), [])
 
     def test_grouping_puts_favorites_first_without_duplicates(self):
         fav = self.make_mod("Fav", "Vivian", "fav")
