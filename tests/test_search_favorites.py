@@ -106,21 +106,28 @@ class SearchGroupingTest(unittest.TestCase):
         self.assertFalse(gui.mod_matches_query(mod, "vivian"))
         self.assertEqual(gui.grouped_mods([mod], set(), "vivian"), [])
 
-    def test_grouping_puts_favorites_first_without_duplicates(self):
+    def test_grouping_puts_favorites_first_within_own_character(self):
         fav = self.make_mod("Fav", "Vivian", "fav")
-        same_role = self.make_mod("Plain", "Vivian", "plain")
+        plain = self.make_mod("Plain", "Vivian", "plain")
         other = self.make_mod("Other", "未分类/其他", "other")
-        groups = gui.grouped_mods([other, same_role, fav], {"fav"}, "")
-        self.assertEqual([c for c, _ in groups], ["★ 收藏", "Vivian", "未分类/其他"])
-        self.assertEqual(groups[0][1], [fav])
-        self.assertEqual(groups[1][1], [same_role])
-        self.assertEqual(groups[2][1], [other])
+        groups = gui.grouped_mods([other, plain, fav], {"fav"}, "")
+        self.assertEqual([c for c, _ in groups], ["Vivian", "未分类/其他"])
+        self.assertEqual(groups[0][1], [fav, plain])
+        self.assertEqual(groups[1][1], [other])
 
-    def test_grouping_filters_before_grouping(self):
+    def test_grouping_filters_before_grouping_and_keeps_favorite_in_role(self):
         fav = self.make_mod("Fav", "Vivian", "fav")
         plain = self.make_mod("Plain", "Vivian", "plain")
         groups = gui.grouped_mods([fav, plain], {"fav"}, "fav")
-        self.assertEqual(groups, [("★ 收藏", [fav])])
+        self.assertEqual(groups, [("Vivian", [fav])])
+
+    def test_grouping_pins_favorites_per_character_without_cross_grouping(self):
+        fav_a = self.make_mod("FavA", "Vivian", "fav_a")
+        plain_a = self.make_mod("PlainA", "Vivian", "plain_a")
+        fav_b = self.make_mod("FavB", "Sigrid", "fav_b")
+        plain_b = self.make_mod("PlainB", "Sigrid", "plain_b")
+        groups = gui.grouped_mods([plain_a, fav_b, plain_b, fav_a], {"fav_a", "fav_b"}, "")
+        self.assertEqual(groups, [("Sigrid", [fav_b, plain_b]), ("Vivian", [fav_a, plain_a])])
 
     def test_grouping_no_match_or_empty_favorites(self):
         mods = [self.make_mod("Plain", "Vivian", "plain")]
@@ -215,7 +222,7 @@ class GuiWiringTest(unittest.TestCase):
         save.assert_called_once_with("foo", False)
         self.assertEqual(obj.favorites, set())
 
-    def test_update_listbox_renders_favorites_group_first(self):
+    def test_update_listbox_marks_favorite_with_star_inside_character_group(self):
         obj = self.make_gui()
         obj.favorites = {"fav"}
         obj.search_var.get.return_value = ""
@@ -227,13 +234,11 @@ class GuiWiringTest(unittest.TestCase):
         inserts = []
         obj.mod_tree.insert.side_effect = lambda *args, **kwargs: inserts.append(kwargs)
         obj._update_listbox()
-        self.assertEqual(inserts[0]["iid"], "group:★ 收藏")
-        self.assertEqual(inserts[0]["values"], ("★ 收藏 (1)", ""))
+        self.assertEqual([i["iid"] for i in inserts], ["group:Vivian", "fav", "plain"])
+        self.assertEqual(inserts[0]["values"], ("Vivian (2)", ""))
         self.assertEqual(inserts[0]["tags"], ("group",))
-        self.assertEqual(inserts[1]["iid"], "fav")
         self.assertEqual(inserts[1]["image"], obj.dot_enabled)
-        self.assertEqual(inserts[1]["values"], ("Alice", "Vivian"))
-        self.assertEqual(inserts[2]["iid"], "group:Vivian")
-        self.assertEqual(inserts[3]["iid"], "plain")
-        self.assertEqual(inserts[3]["image"], obj.dot_disabled)
+        self.assertEqual(inserts[1]["values"], ("★ Alice", "Vivian"))
+        self.assertEqual(inserts[2]["image"], obj.dot_disabled)
+        self.assertEqual(inserts[2]["values"], ("Plain", "Vivian"))
         self.assertEqual(obj.mod_row_name["fav"], "fav")

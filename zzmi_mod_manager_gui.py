@@ -468,18 +468,17 @@ def mod_matches_query(mod, query: str) -> bool:
 
 
 def grouped_mods(mods: List[Mod], favorites: Set[str], query: str = "") -> List[Tuple[str, List[Mod]]]:
-    """返回 [(分组名, mods)]：★收藏在最前且不与角色组重复。"""
+    """返回 [(角色, mods)]：每个角色组内收藏项置顶，稳定排序，无重复。"""
     matched = [m for m in mods if mod_matches_query(m, query)]
-    starred = [m for m in matched if m.base_name in favorites]
-    rest = [m for m in matched if m.base_name not in favorites]
     groups: Dict[str, List[Mod]] = {}
-    for mod in rest:
+    for mod in matched:
         groups.setdefault(mod.character or "未分类/其他", []).append(mod)
     result: List[Tuple[str, List[Mod]]] = []
-    if starred:
-        result.append(("★ 收藏", starred))
     for char in sorted(groups, key=lambda c: (1 if c == "未分类/其他" else 0, c)):
-        result.append((char, groups[char]))
+        members = groups[char]
+        starred = [m for m in members if m.base_name in favorites]
+        rest = [m for m in members if m.base_name not in favorites]
+        result.append((char, starred + rest))
     return result
 
 
@@ -788,7 +787,8 @@ class ModManagerGUI:
                 self.mod_tree.insert(
                     "", tk.END, iid=iid,
                     image=self.dot_enabled if mod.is_enabled else self.dot_disabled,
-                    values=(mod.display_name, mod.character or "未分类/其他"),
+                    values=(("★ " if mod.base_name in self.favorites else "") + mod.display_name,
+                            mod.character or "未分类/其他"),
                 )
                 self.mod_row_index[mod.name] = iid
                 self.mod_row_name[iid] = mod.name
