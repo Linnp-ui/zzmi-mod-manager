@@ -26,7 +26,7 @@ if sys.platform == 'win32':
 
 try:
     import tkinter as tk
-    from tkinter import ttk, scrolledtext
+    from tkinter import ttk
     TKINTER_AVAILABLE = True
 except ImportError:
     TKINTER_AVAILABLE = False
@@ -61,6 +61,37 @@ FONT_TITLE = ("Segoe UI", 11, "bold")
 FONT_SMALL = ("Segoe UI", 10)
 FONT_MONO = ("Consolas", 11)
 
+_CAPSULE_IMAGES = []
+
+# 9x16 抗锯齿胶囊滑块（普通/悬停/按下），内嵌以免打包后缺图片
+_CAPSULE_PNG = {
+    "normal": "iVBORw0KGgoAAAANSUhEUgAAAAkAAAAQCAYAAADESFVDAAAAkUlEQVR42mMoLi5maF//mr199ff29lXfn7av+vYHTIP4QHGQPEPD6o9c7Su/bO9c9/8/UMH/9pWfwTSYDxQHyTO0r/zaDhH4/AuI/wEl/kPoz78g4l/bgYo+vwHq/ItQAMNAPkT8DcgkiBUoCuAKQSb9Z8A0AUPhPwb8CiCY/oqIcjhxQUBUYBKOFqIimJikAgDXW6+2PMCCuQAAAABJRU5ErkJggg==",
+    "active": "iVBORw0KGgoAAAANSUhEUgAAAAkAAAAQCAYAAADESFVDAAAAiUlEQVR42mMoLi5maJ/1mr153tv25vlvnjbPe/MHQr9tB4mD5Bka5j7map73anvLos//m+e9BuKXYBrCf7UdJM/QNPdVO1hg7stfQAX/gBL/wTSQDxIHyTM0z331BmjFX4QCGAbxgeJAeQZUCeyYAdMEdPzyH7Em0VkR1RxOTGASFS1ERTAxSQUAsv6hxEbaXCIAAAAASUVORK5CYII=",
+    "pressed": "iVBORw0KGgoAAAANSUhEUgAAAAkAAAAQCAYAAADESFVDAAAAk0lEQVR42mMoLi5maJ91nb15+tX2lmlXnzZPu/oHTAP5IHGQPEPD3KtczdMub2+Zeft/y7Qr/5unXQLTID5IHCTPAGS0gwWmXvoFVPAPyP8PpoF8qMJ2huapl98Ajf+LUADDl/6BxYHyQJOu/EeVRMdX/oOs+4df0eV/DAQUgPEAKCLG4cQEAXGBSUS0EBXBxCQVAKa7kUg0RgAAAAAAAElFTkSuQmCC",
+}
+
+
+def _install_capsule_scrollbar(style):
+    """两端圆角的图片滑块，九宫格拉伸后仍保持胶囊形。"""
+    r = 4
+
+    def thumb(state):
+        img = tk.PhotoImage(master=style.master, data=_CAPSULE_PNG[state],
+                            format="png")
+        _CAPSULE_IMAGES.append(img)
+        return img.name
+
+    # 名字必须以小写 thumb 结尾，Tk 靠这个后缀定位滑块
+    style.element_create("Capsule.Vertical.thumb", "image",
+                         thumb("normal"), ("active", thumb("active")),
+                         ("pressed", thumb("pressed")),
+                         border=(r, r, r, r), sticky="nswe")
+    style.layout("Vertical.TScrollbar", [
+        ("Vertical.Scrollbar.trough", {"sticky": "ns", "children": [
+            ("Capsule.Vertical.thumb", {"expand": "1", "sticky": "nswe"}),
+        ]})
+    ])
+
 
 def _configure_styles(style) -> None:
     """统一 ttk 控件皮肤；传入 style 便于无 Tk 环境下测试。"""
@@ -84,17 +115,25 @@ def _configure_styles(style) -> None:
     style.configure("Treeview", background=COLORS["surface"],
                     fieldbackground=COLORS["surface"], foreground=COLORS["text"],
                     font=FONT_BODY, rowheight=24, borderwidth=0)
+    # 名称与状态点整行垂直居中（默认 Item 布局把图片贴在文字上方）
+    style.layout("Item", [
+        ("Treeitem.indicator", {"side": "left"}),
+        ("Treeitem.image", {"side": "left", "sticky": ""}),
+        ("Treeitem.text", {"side": "left", "sticky": ""}),
+    ])
     style.configure("Treeview.Heading", background=COLORS["heading_bg"],
                     foreground=COLORS["muted"], font=FONT_SMALL, relief="flat")
-    style.configure("Vertical.TScrollbar", background=COLORS["border"],
-                    troughcolor=COLORS["bg"])
+    # 槽边框与槽同色，避免启用/禁用状态下边框深浅不同导致视觉宽度不一致
+    style.configure("Vertical.TScrollbar", troughcolor="#eef1f5",
+                    bordercolor="#eef1f5", width=9)
+    _install_capsule_scrollbar(style)
 
 
 def _make_status_dots() -> Tuple[object, object]:
-    """生成绿色/灰色小圆点图，供 Treeview #0 列使用。"""
+    """生成绿色/灰色圆点图，供 Treeview #0 列使用。"""
     def dot(color):
-        image = tk.PhotoImage(width=8, height=8)
-        image.put(color, (2, 2, 5, 5))
+        image = tk.PhotoImage(width=12, height=12)
+        image.put(color, (3, 3, 9, 9))
         return image
 
     return dot(COLORS["success"]), dot(COLORS["disabled"])
@@ -736,14 +775,11 @@ class ModManagerGUI:
 
         self.mod_tree = ttk.Treeview(
             list_frame,
-            columns=("char",),
-            show="tree headings",
+            show="tree",
             selectmode="browse",
         )
         self.mod_tree.heading("#0", text="名称")
-        self.mod_tree.heading("char", text="角色")
-        self.mod_tree.column("#0", width=240, minwidth=160, stretch=True)
-        self.mod_tree.column("char", width=90, minwidth=70, stretch=False, anchor="e")
+        self.mod_tree.column("#0", width=330, minwidth=160, stretch=True)
         self.mod_tree.tag_configure("group", background=COLORS["group_bg"],
                                     foreground=COLORS["group_text"], font=FONT_TITLE)
         self.mod_tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
@@ -764,10 +800,11 @@ class ModManagerGUI:
         self.context_menu.add_command(label="★ 收藏", command=self._on_favorite_menu)
 
         # 右侧详情面板（左侧留白，标题不贴分割线）
-        detail_wrap = ttk.Frame(content_pane, padding=(10, 0, 0, 0))
+        detail_wrap = ttk.Frame(content_pane, padding=(6, 0, 0, 0))
         content_pane.add(detail_wrap, weight=2)
-        detail_frame = ttk.LabelFrame(detail_wrap, text="Mod信息", padding=8)
+        detail_frame = ttk.Frame(detail_wrap, padding=8)
         detail_frame.pack(fill=tk.BOTH, expand=True)
+        ttk.Label(detail_frame, text="Mod信息", font=self.title_font).pack(anchor=tk.W)
 
         self.preview_label = tk.Label(
             detail_frame,
@@ -789,12 +826,19 @@ class ModManagerGUI:
         ttk.Label(detail_frame, textvariable=self.info_basic_var, font=self.info_font, foreground=COLORS["muted"], wraplength=360, justify=tk.LEFT).pack(anchor=tk.W, pady=(2, 8))
 
         ttk.Label(detail_frame, text="服饰/部件切换按键（仅展示）", font=self.title_font).pack(anchor=tk.W)
-        self.toggle_text = scrolledtext.ScrolledText(
-            detail_frame, font=FONT_MONO, wrap=tk.WORD, height=12,
+        # 与 Mod 列表共用 ttk 胶囊滚动条，外观保持一致
+        toggle_frame = ttk.Frame(detail_frame)
+        toggle_frame.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
+        self.toggle_text = tk.Text(
+            toggle_frame, font=FONT_MONO, wrap=tk.WORD, height=12,
             bg=COLORS["surface"], fg=COLORS["text"],
             highlightthickness=1, highlightbackground=COLORS["border"],
         )
-        self.toggle_text.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
+        self.toggle_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        toggle_scrollbar = ttk.Scrollbar(toggle_frame, orient=tk.VERTICAL,
+                                         command=self.toggle_text.yview)
+        toggle_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        self.toggle_text.config(yscrollcommand=toggle_scrollbar.set)
         self.toggle_text.insert("1.0", "未检测到切换按键配置")
         self.toggle_text.config(state="disabled")
 
@@ -845,7 +889,6 @@ class ModManagerGUI:
             self.mod_tree.insert(
                 "", tk.END, iid=group_iid,
                 text=char + " (" + str(len(mods_in_group)) + ")",
-                values=("",),
                 tags=("group",),
             )
             for mod in mods_in_group:
@@ -854,7 +897,6 @@ class ModManagerGUI:
                     "", tk.END, iid=iid,
                     image=self.dot_enabled if mod.is_enabled else self.dot_disabled,
                     text=("★ " if mod.base_name in self.favorites else "") + mod.display_name,
-                    values=(mod.character or "未分类/其他",),
                 )
                 self.mod_row_index[mod.name] = iid
                 self.mod_row_name[iid] = mod.name
