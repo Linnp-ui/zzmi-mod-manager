@@ -1,4 +1,5 @@
 import sys
+import tkinter as tk
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -43,6 +44,47 @@ class ThemeTest(unittest.TestCase):
             enabled, disabled = gui._make_status_dots()
         self.assertEqual(photos[0].put.call_args.args[0], gui.COLORS["success"])
         self.assertEqual(photos[1].put.call_args.args[0], gui.COLORS["disabled"])
+
+
+class DetailLayoutTest(unittest.TestCase):
+    def find_label(self, widget, variable):
+        for child in widget.winfo_children():
+            try:
+                matches = str(child.cget("textvariable")) == str(variable)
+            except tk.TclError:
+                matches = False
+            if matches:
+                return child
+            found = self.find_label(child, variable)
+            if found is not None:
+                return found
+        return None
+
+    def test_preview_sits_left_of_info_text(self):
+        try:
+            root = tk.Tk()
+        except tk.TclError:
+            self.skipTest("no display available")
+        root.withdraw()
+        try:
+            obj = object.__new__(gui.ModManagerGUI)
+            obj.root = root
+            obj.title_font = gui.FONT_TITLE
+            obj.info_font = gui.FONT_BODY
+            obj.status_font = gui.FONT_SMALL
+            obj._create_widgets()
+
+            preview = obj.preview_label
+            title = self.find_label(root, obj.info_title_var)
+            basic = self.find_label(root, obj.info_basic_var)
+            self.assertIsNotNone(title)
+            self.assertIsNotNone(basic)
+            self.assertIs(title.master, basic.master)
+            self.assertIsNot(preview.master, title.master)
+            self.assertEqual(preview.pack_info()["side"], "left")
+            self.assertEqual(title.master.pack_info()["side"], "left")
+        finally:
+            root.destroy()
 
 
 class DetailPanelTest(unittest.TestCase):

@@ -47,7 +47,7 @@ class CharacterAliasTest(unittest.TestCase):
 
     def test_alias_variants(self):
         self.assertEqual(set(gui._alias_variants("Astra Yao")),
-                         {"astra yao", "astrayao", "astra"})
+                         {"astra yao", "astrayao", "astra", "yao"})
 
     def test_official_names_win_over_fallback_aliases(self):
         with tempfile.TemporaryDirectory() as d:
@@ -72,6 +72,24 @@ class CharacterAliasTest(unittest.TestCase):
                 mod.name = "wanye_outfit"
                 mod.display_name = "wanye_outfit"
                 self.assertEqual(mod._detect_character(), "万叶")
+
+    def test_mods_named_by_last_word_of_official_name_are_classified(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "settings.json"
+            path.write_text(json.dumps({"characters": ["Hoshimi Miyabi"]}), encoding="utf-8")
+            with patch.object(gui, "settings_path", return_value=path):
+                mod = object.__new__(gui.Mod)
+                mod.name = "miyabi_-_apostles_of_the_goddess_v10"
+                mod.display_name = mod.name
+                self.assertEqual(mod._detect_character(), "Hoshimi Miyabi")
+
+    def test_eldreda_fallback_alias_is_classified(self):
+        with tempfile.TemporaryDirectory() as d:
+            with patch.object(gui, "settings_path", return_value=Path(d) / "settings.json"):
+                mod = object.__new__(gui.Mod)
+                mod.name = "mushoku_eldreda_free"
+                mod.display_name = mod.name
+                self.assertEqual(mod._detect_character(), "Eldreda")
 
 
 class CharacterCacheTest(unittest.TestCase):

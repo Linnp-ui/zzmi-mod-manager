@@ -17,6 +17,7 @@ import configparser
 import io
 import re
 import urllib.request
+from collections import Counter
 
 # Fix encoding issues on Windows
 if sys.platform == 'win32':
@@ -37,6 +38,12 @@ REMINDER_SETTINGS_KEY = "show_startup_reminder"
 REMINDER_APP_NAME = "ZZMI Mod Manager"
 FAVORITE_SETTINGS_KEY = "favorite_mods"
 CHARACTERS_SETTINGS_KEY = "characters"
+CHARACTER_OVERRIDES_KEY = "character_overrides"
+HASH_CHARACTERS_KEY = "hash_characters"
+UNCLASSIFIED = "未分类/其他"
+INI_VOTE_MIN = 3
+INI_VOTE_RATIO = 0.8
+HASH_MATCH_MIN = 2
 GAMEBANANA_CATEGORIES_URL = "https://gamebanana.com/apiv11/ModCategory/30305/SubCategories"
 CHARACTER_FETCH_TIMEOUT = 10
 CHARACTER_USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -60,6 +67,8 @@ FONT_BODY = ("Segoe UI", 11)
 FONT_TITLE = ("Segoe UI", 11, "bold")
 FONT_SMALL = ("Segoe UI", 10)
 FONT_MONO = ("Consolas", 11)
+PREVIEW_BOX_WIDTH = 40
+PREVIEW_IMAGE_WIDTH = 320
 
 _CAPSULE_IMAGES = []
 
@@ -207,11 +216,12 @@ _character_aliases_cache: Optional[List[Tuple[str, str]]] = None
 
 
 def _alias_variants(name: str) -> List[str]:
-    """官方角色名的匹配别名：全名、去空格拼接、首词，均小写。"""
+    """官方角色名的匹配别名：全名、去空格拼接、首词、末词，均小写。"""
     raw = name.strip()
     if not raw:
         return []
-    variants = {raw.lower(), raw.replace(" ", "").lower(), raw.split()[0].lower()}
+    words = raw.split()
+    variants = {raw.lower(), raw.replace(" ", "").lower(), words[0].lower(), words[-1].lower()}
     return [v for v in variants if v]
 
 
@@ -252,6 +262,122 @@ def character_aliases() -> List[Tuple[str, str]]:
         aliases.extend(Mod.CHARACTER_ALIASES)
         _character_aliases_cache = aliases
     return _character_aliases_cache
+
+
+_CAMEL_TOKEN_RE = re.compile(r"[A-Z]+(?=[A-Z][a-z]|\d|$)|[A-Z][a-z]*|\d+")
+
+
+def _camel_tokens(text: str) -> List[str]:
+    """TextureOverrideMiyabiBody -> ['Miyabi', 'Body']。"""
+    return [t for t in _CAMEL_TOKEN_RE.findall(text) if t]
+
+
+def canonical_character(char: str, official_names: Optional[List[str]] = None) -> str:
+    """硬编码短别名归一到官方全名，避免同一角色被拆成两个组。"""
+    if official_names is None:
+        value = _read_settings().get(CHARACTERS_SETTINGS_KEY, [])
+        official_names = value if isinstance(value, list) else []
+    name = (char or "").strip()
+    for official in official_names:
+        if not isinstance(official, str) or not official.strip():
+            continue
+        clean = official.strip()
+        if clean.lower() == name.lower() or clean.lower().split()[0] == name.lower():
+            return clean
+    return name
+
+
+def _aliases_from_names(names: List[str]) -> Dict[str, str]:
+    """官方名优先，硬编码别名兜底；只保留精确 token 可命中的形式。"""
+    aliases: Dict[str, str] = {}
+    for name in names:
+        if isinstance(name, str) and name.strip():
+            for alias in _alias_variants(name):
+                aliases.setdefault(alias, name.strip())
+    for alias, char in Mod.CHARACTER_ALIASES:
+        aliases.setdefault(alias.lower(), char)
+    return aliases
+
+
+def _ini_votes(mod: "Mod", official_names: Optional[List[str]] = None) -> Counter:
+    """按 [TextureOverride<角色名>...] 段名前缀精确投票，避免子串误伤。"""
+    if official_names is None:
+        value = _read_settings().get(CHARACTERS_SETTINGS_KEY, [])
+        official_names = value if isinstance(value, list) else []
+    exact = _aliases_from_names(official_names)
+    votes: Counter = Counter()
+    for token in getattr(mod, "override_tokens", []):
+        char = exact.get(token.strip().lower())
+        if char:
+            votes[canonical_character(char, official_names)] += 1
+    return votes
+
+
+def build_hash_table(mods: List["Mod"]) -> Dict[str, str]:
+    """从已分类 mod 的 INI hash 学习映射；被多个角色共用的 hash 不采信。"""
+    owners: Dict[str, set] = {}
+    for mod in mods:
+        char = getattr(mod, "character", "")
+        if not char or char == UNCLASSIFIED:
+            continue
+        for h in getattr(mod, "ini_hashes", []):
+            owners.setdefault(h, set()).add(char)
+    return {h: next(iter(chars)) for h, chars in owners.items() if len(chars) == 1}
+
+
+def classify_mods(mods: List["Mod"], path_override: Optional[Path] = None) -> List["Mod"]:
+    """组合分类：人工覆盖 > hash > INI 段名投票 > 文件夹名；返回低置信度 mod。"""
+    data = _read_settings(path_override)
+    overrides = data.get(CHARACTER_OVERRIDES_KEY, {})
+    if not isinstance(overrides, dict):
+        overrides = {}
+    official = data.get(CHARACTERS_SETTINGS_KEY, [])
+    if not isinstance(official, list):
+        official = []
+    hash_table = data.get(HASH_CHARACTERS_KEY)
+    if not isinstance(hash_table, dict):
+        hash_table = build_hash_table(mods)
+
+    uncertain: List[Mod] = []
+    for mod in mods:
+        base = getattr(mod, "base_name", getattr(mod, "name", ""))
+        if base in overrides:
+            mod.character = overrides[base]
+            continue
+        if base.upper().startswith("OTHER_"):
+            mod.character = UNCLASSIFIED
+            continue
+        matched: Counter = Counter()
+        for h in getattr(mod, "ini_hashes", []):
+            if h in hash_table:
+                matched[hash_table[h]] += 1
+        if matched and matched.most_common(1)[0][1] >= HASH_MATCH_MIN:
+            mod.character = matched.most_common(1)[0][0]
+            continue
+        votes = _ini_votes(mod, official)
+        if votes:
+            top, count = votes.most_common(1)[0]
+            if count >= INI_VOTE_MIN and count / sum(votes.values()) >= INI_VOTE_RATIO:
+                mod.character = top
+                continue
+        if not mod.character or mod.character == UNCLASSIFIED:
+            uncertain.append(mod)
+
+    if data.get(HASH_CHARACTERS_KEY) != hash_table:
+        data[HASH_CHARACTERS_KEY] = hash_table
+        _write_settings(path_override, data)
+    return uncertain
+
+
+def set_character_override(base_name: str, character: str,
+                           path_override: Optional[Path] = None) -> None:
+    data = _read_settings(path_override)
+    overrides = data.get(CHARACTER_OVERRIDES_KEY, {})
+    if not isinstance(overrides, dict):
+        overrides = {}
+    overrides[base_name] = character
+    data[CHARACTER_OVERRIDES_KEY] = overrides
+    _write_settings(path_override, data)
 
 
 def show_startup_reminder(root: "tk.Tk") -> None:
@@ -372,6 +498,7 @@ class Mod:
         ("yeshunguangnsfwtogglerecolor_567ff", "YeShunguang"),
         ("promeia", "Promeia"),
         ("claret", "Claret"),
+        ("eldreda", "Eldreda"),
     ]
 
     def __init__(self, path: Path):
@@ -393,6 +520,9 @@ class Mod:
         self._scan_mod()
         self.preview_image_path = self._find_preview_image()
         self.toggle_keys = self._parse_toggle_keys()
+        self.override_tokens: List[str] = []
+        self.ini_hashes: List[str] = []
+        self._parse_character_signals()
 
     def _get_display_name(self) -> str:
         if self.is_enabled:
@@ -498,6 +628,19 @@ class Mod:
             rel = str(ini_path.relative_to(self.path))
             results.extend(self._parse_toggle_keys_from_text(text, rel))
         return results
+
+    def _parse_character_signals(self) -> None:
+        """收集 INI 段名 token 与 hash，供自动分类使用。"""
+        for rel in self.ini_files:
+            try:
+                text = (self.path / rel).read_text(encoding="utf-8", errors="replace")
+            except Exception:
+                continue
+            for section in re.findall(r"(?m)^\[TextureOverride([^\]]+)\]", text):
+                self.override_tokens.extend(_camel_tokens(section))
+            self.ini_hashes.extend(
+                h.lower() for h in re.findall(r"(?im)^\s*hash\s*=\s*([0-9a-f]{8})", text)
+            )
 
     def _parse_toggle_keys_from_text(self, text: str, source: str) -> List[Dict[str, str]]:
         entries: List[Dict[str, str]] = []
@@ -619,6 +762,7 @@ class ModManager:
             if item.is_dir():
                 mod = Mod(item)
                 self.mods[mod.name] = mod
+        self.uncertain_mods = classify_mods(list(self.mods.values()))
 
     def list_mods(self) -> List[Mod]:
         return sorted(self.mods.values(), key=lambda m: m.display_name.lower())
@@ -722,6 +866,7 @@ class ModManagerGUI:
         self.mod_row_name: Dict[str, str] = {}  # tree iid -> mod name
         self.favorites: Set[str] = favorite_mods()
         self._menu_target: Optional[str] = None
+        self._prompted_uncertain: Set[str] = set()
 
         # 窗口配置
         self.root.title("ZZMI Mod Manager")
@@ -736,6 +881,7 @@ class ModManagerGUI:
 
         # 初始化数据
         self._refresh_list()
+        self.root.after(0, self._prompt_uncertain_characters)
 
     def _create_widgets(self):
         """创建界面组件"""
@@ -806,24 +952,31 @@ class ModManagerGUI:
         detail_frame.pack(fill=tk.BOTH, expand=True)
         ttk.Label(detail_frame, text="Mod信息", font=self.title_font).pack(anchor=tk.W)
 
+        # 预览图在左，文字描述在右
+        detail_row = ttk.Frame(detail_frame)
+        detail_row.pack(fill=tk.X, pady=(0, 8))
+
         self.preview_label = tk.Label(
-            detail_frame,
+            detail_row,
             text="无预览图（请在 mod 内创建 preview/ 文件夹并放入 PNG/GIF）",
             font=self.info_font,
-            width=40,
+            width=PREVIEW_BOX_WIDTH,
             height=12,
             bg=COLORS["surface"], highlightthickness=1, highlightbackground=COLORS["border"],
             anchor=tk.CENTER,
             justify=tk.CENTER,
-            wraplength=320,
+            wraplength=PREVIEW_IMAGE_WIDTH - 10,
         )
-        self.preview_label.pack(fill=tk.X, pady=(0, 8))
+        self.preview_label.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 8))
+
+        info_frame = ttk.Frame(detail_row)
+        info_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
         self.info_title_var = tk.StringVar(value="未选择 Mod")
-        ttk.Label(detail_frame, textvariable=self.info_title_var, font=self.title_font).pack(anchor=tk.W)
+        ttk.Label(info_frame, textvariable=self.info_title_var, font=self.title_font).pack(anchor=tk.W)
 
         self.info_basic_var = tk.StringVar(value="")
-        ttk.Label(detail_frame, textvariable=self.info_basic_var, font=self.info_font, foreground=COLORS["muted"], wraplength=360, justify=tk.LEFT).pack(anchor=tk.W, pady=(2, 8))
+        ttk.Label(info_frame, textvariable=self.info_basic_var, font=self.info_font, foreground=COLORS["muted"], wraplength=220, justify=tk.LEFT).pack(anchor=tk.W, pady=(2, 0))
 
         ttk.Label(detail_frame, text="服饰/部件切换按键（仅展示）", font=self.title_font).pack(anchor=tk.W)
         # 与 Mod 列表共用 ttk 胶囊滚动条，外观保持一致
@@ -1011,11 +1164,12 @@ class ModManagerGUI:
         """渲染预览图到面板，按展示区宽度等比缩放"""
         self.preview_photo = None
         if image_path is None:
-            self.preview_label.config(image="", text=fallback_msg, width=40, height=12)
+            self.preview_label.config(image="", text=fallback_msg,
+                                      width=PREVIEW_BOX_WIDTH, height=12)
             return
         try:
             photo = tk.PhotoImage(file=str(image_path))
-            target_w = 360
+            target_w = PREVIEW_IMAGE_WIDTH
             w, h = photo.width(), photo.height()
             if w > 0 and h > 0 and w != target_w:
                 scale = target_w / w
@@ -1028,7 +1182,8 @@ class ModManagerGUI:
             self.preview_photo = photo
             self.preview_label.config(image=self.preview_photo, text="", width=0, height=0)
         except Exception:
-            self.preview_label.config(image="", text="格式不支持预览，请使用 PNG/GIF", width=40, height=12)
+            self.preview_label.config(image="", text="格式不支持预览，请使用 PNG/GIF",
+                                      width=PREVIEW_BOX_WIDTH, height=12)
 
     def _format_toggle_keys_text(self, mod: Mod) -> str:
         if not mod.toggle_keys:
@@ -1097,6 +1252,56 @@ class ModManagerGUI:
             self.status_var.set("已" + new_status + ": " + mod.display_name)
         else:
             self.status_var.set("切换失败: " + mod.display_name)
+
+    def _apply_character_choice(self, mod: "Mod", character: str) -> None:
+        """保存一次性确认的角色分类并刷新列表。"""
+        set_character_override(mod.base_name, character)
+        mod.character = character
+        self._refresh_list()
+        self.status_var.set("已设置角色分类: " + mod.display_name + " -> " + character)
+
+    def _prompt_uncertain_characters(self) -> None:
+        """低置信度 mod 逐个让用户确认一次，结果记入本地映射表。"""
+        pending = [m for m in getattr(self.manager, "uncertain_mods", [])
+                   if m.base_name not in self._prompted_uncertain]
+        if not pending:
+            return
+        mod = pending[0]
+        self._prompted_uncertain.add(mod.base_name)
+
+        dialog = tk.Toplevel(self.root)
+        dialog.title("未识别角色分类")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        dialog.resizable(False, False)
+        dialog.configure(bg=COLORS["bg"])
+        tk.Label(dialog, text="无法自动识别角色，请选择该 Mod 的分类：",
+                 font=FONT_BODY, bg=COLORS["bg"], fg=COLORS["text"]).pack(
+                     anchor=tk.W, padx=12, pady=(12, 4))
+        tk.Label(dialog, text=mod.display_name, font=FONT_TITLE,
+                 bg=COLORS["bg"], fg=COLORS["text"]).pack(anchor=tk.W, padx=12, pady=(0, 10))
+        names = _read_settings().get(CHARACTERS_SETTINGS_KEY, [])
+        if not isinstance(names, list):
+            names = []
+        choices = [UNCLASSIFIED] + [n.strip() for n in names
+                                   if isinstance(n, str) and n.strip()]
+        choice_var = tk.StringVar(value=UNCLASSIFIED)
+        ttk.Combobox(dialog, textvariable=choice_var, values=choices,
+                     state="readonly", width=28).pack(padx=12, pady=(0, 12))
+
+        def on_save():
+            selected = choice_var.get() or UNCLASSIFIED
+            dialog.destroy()
+            self._apply_character_choice(mod, selected)
+            self.root.after(0, self._prompt_uncertain_characters)
+
+        ttk.Button(dialog, text="保存", style="Accent.TButton",
+                   command=on_save).pack(pady=(0, 10))
+        dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+        dialog.update_idletasks()
+        x = (dialog.winfo_screenwidth() - dialog.winfo_reqwidth()) // 2
+        y = (dialog.winfo_screenheight() - dialog.winfo_reqheight()) // 2
+        dialog.geometry(f"+{x}+{y}")
 
     def _update_characters(self):
         """从 GameBanana 拉取官方角色分类并缓存。"""
