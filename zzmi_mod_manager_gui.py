@@ -157,11 +157,71 @@ def settings_path() -> Path:
     return Path.home() / "AppData" / "Roaming" / REMINDER_APP_NAME / "settings.json"
 
 
+if sys.platform == "win32":
+    class _Guid(ctypes.Structure):
+        _fields_ = [("Data1", ctypes.c_ulong), ("Data2", ctypes.c_ushort),
+                    ("Data3", ctypes.c_ushort), ("Data4", ctypes.c_ubyte * 8)]
+
+    class _PropertyKey(ctypes.Structure):
+        _fields_ = [("fmtid", _Guid), ("pid", ctypes.c_ulong)]
+
+    class _PropVariant(ctypes.Structure):
+        _fields_ = [("vt", ctypes.c_ushort), ("r1", ctypes.c_ushort),
+                    ("r2", ctypes.c_ushort), ("r3", ctypes.c_ushort),
+                    ("value1", ctypes.c_void_p), ("value2", ctypes.c_ulonglong)]
+
+    _APP_MODEL_FMTID = _Guid(
+        0x9F4C2855, 0x9F79, 0x4B39,
+        (ctypes.c_ubyte * 8)(0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3))
+    _APP_RELAUNCH_ICON_KEY = _PropertyKey(_APP_MODEL_FMTID, 3)
+    _APP_USER_MODEL_KEY = _PropertyKey(_APP_MODEL_FMTID, 5)
+    _IID_PROPERTY_STORE = _Guid(
+        0x886D8EEB, 0x8CF2, 0x4446,
+        (ctypes.c_ubyte * 8)(0x8D, 0x02, 0xCD, 0xBA, 0x1D, 0xBD, 0xCF, 0x99))
+
+
+def set_window_app_id(window, app_id: str = APP_USER_MODEL_ID,
+                      icon_path: Optional[str] = None) -> None:
+    """窗口级 AppUserModelID + 任务栏图标资源；未给图标资源时任务栏回退到 python.exe。"""
+    if sys.platform != "win32":
+        return
+    try:
+        frame = window.wm_frame()
+        hwnd = int(frame, 16) if isinstance(frame, str) else int(frame)
+        ctypes.windll.ole32.CoInitialize(None)
+        store = ctypes.c_void_p()
+        hr = ctypes.windll.shell32.SHGetPropertyStoreForWindow(
+            hwnd, ctypes.byref(_IID_PROPERTY_STORE), ctypes.byref(store))
+        if hr != 0 or not store.value:
+            return
+        vtable = ctypes.cast(ctypes.cast(store, ctypes.POINTER(ctypes.c_void_p))[0],
+                             ctypes.POINTER(ctypes.c_void_p))
+        set_value = ctypes.WINFUNCTYPE(
+            ctypes.HRESULT, ctypes.c_void_p, ctypes.POINTER(_PropertyKey),
+            ctypes.POINTER(_PropVariant))(vtable[6])
+        commit = ctypes.WINFUNCTYPE(ctypes.HRESULT, ctypes.c_void_p)(vtable[7])
+        def put(key, text):
+            holder = ctypes.c_wchar_p(text)
+            value = _PropVariant()
+            value.vt = 31  # VT_LPWSTR
+            value.value1 = ctypes.cast(holder, ctypes.c_void_p).value
+            return set_value(store, ctypes.byref(key), ctypes.byref(value))
+
+        # 文档要求先设图标/名称等属性，最后设 ID 触发任务栏刷新
+        if icon_path:
+            put(_APP_RELAUNCH_ICON_KEY, icon_path + ",0")
+        put(_APP_USER_MODEL_KEY, app_id)
+        commit(store)
+    except Exception:
+        pass
+
+
 def set_window_icon(window) -> None:
     """与桌面快捷方式同款：沿用 XXMI Launcher 默认主题的窗口图标。"""
     appdata = os.environ.get("APPDATA")
     base = Path(appdata) if appdata else Path.home() / "AppData" / "Roaming"
     icon = base / "XXMI Launcher" / "Themes" / "Default" / "window-icon.ico"
+    set_window_app_id(window, icon_path=str(icon))
     try:
         window.iconbitmap(str(icon))
     except Exception:
@@ -1373,8 +1433,9 @@ def main():
         # 任务栏图标分组必须在窗口创建前指定
         set_app_user_model_id()
 
-        # 创建主窗口
+        # 创建主窗口（先 realize，否则 wm_frame() 拿到的是临时句柄）
         root = tk.Tk()
+        root.update_idletasks()
         set_window_icon(root)
 
         # 创建管理器

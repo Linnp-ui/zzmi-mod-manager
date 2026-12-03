@@ -16,6 +16,14 @@ class TaskbarIconTest(unittest.TestCase):
         windll.shell32.SetCurrentProcessExplicitAppUserModelID.assert_called_once_with(
             "ZZMI.ModManager")
 
+    def test_set_window_icon_sets_window_level_app_id(self):
+        window = MagicMock()
+        with patch.object(gui, "set_window_app_id") as set_id:
+            gui.set_window_icon(window)
+        set_id.assert_called_once()
+        self.assertEqual(set_id.call_args.args, (window,))
+        self.assertTrue(set_id.call_args.kwargs["icon_path"].endswith("window-icon.ico"))
+
     def test_main_sets_app_user_model_id_before_tk_root(self):
         order = []
 
