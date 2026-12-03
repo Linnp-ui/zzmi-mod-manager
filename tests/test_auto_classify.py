@@ -152,6 +152,58 @@ class AutoClassifyTest(unittest.TestCase):
         button.call_args.kwargs["command"]()
         self.assertEqual(saved, ["Roxy"])
 
+    def test_ask_character_filters_choices_while_typing(self):
+        obj = object.__new__(gui.ModManagerGUI)
+        obj.root = MagicMock()
+        mod = self.make_mod("weird", character="Yixuan")
+        var = MagicMock()
+        with patch.object(gui, "settings_path", return_value=self.settings), \
+             patch.object(gui.tk, "Toplevel", return_value=MagicMock()), \
+             patch.object(gui, "set_window_icon"), \
+             patch.object(gui.tk, "Label"), \
+             patch.object(gui.tk, "StringVar", return_value=var), \
+             patch.object(gui.ttk, "Combobox") as combo, \
+             patch.object(gui.ttk, "Button"):
+            obj._ask_character(mod, "手动分类", "请选择该 Mod 的角色分类：",
+                               lambda _: None)
+        instance = combo.return_value
+        on_search = instance.bind.call_args.args[1]
+        self.assertEqual(instance.bind.call_args.args[0], "<KeyRelease>")
+
+        var.get.return_value = "  roxy  "
+        on_search()
+        instance.__setitem__.assert_called_with("values", ["Roxy Ifrita Pryce"])
+
+        var.get.return_value = "zzz"
+        on_search()
+        instance.__setitem__.assert_called_with("values", [
+            gui.UNCLASSIFIED, "Hoshimi Miyabi", "Roxy Ifrita Pryce",
+            "Norma Hollowell", "Lucia Elowen", "Seed", "Yixuan"])
+
+    def test_ask_character_save_normalizes_or_keeps_custom_text(self):
+        obj = object.__new__(gui.ModManagerGUI)
+        obj.root = MagicMock()
+        mod = self.make_mod("weird", character="Yixuan")
+        var = MagicMock()
+        with patch.object(gui, "settings_path", return_value=self.settings), \
+             patch.object(gui.tk, "Toplevel", return_value=MagicMock()), \
+             patch.object(gui, "set_window_icon"), \
+             patch.object(gui.tk, "Label"), \
+             patch.object(gui.tk, "StringVar", return_value=var), \
+             patch.object(gui.ttk, "Combobox"), \
+             patch.object(gui.ttk, "Button") as button:
+            saved = []
+            obj._ask_character(mod, "手动分类", "请选择该 Mod 的角色分类：",
+                               saved.append)
+        on_ok = button.call_args.kwargs["command"]
+        var.get.return_value = "  yixuan "
+        on_ok()
+        var.get.return_value = "  自定义角色  "
+        on_ok()
+        var.get.return_value = "   "
+        on_ok()
+        self.assertEqual(saved, ["Yixuan", "自定义角色", gui.UNCLASSIFIED])
+
     def test_prompt_uncertain_uses_shared_dialog_and_chains_next(self):
         obj = object.__new__(gui.ModManagerGUI)
         obj._prompted_uncertain = set()

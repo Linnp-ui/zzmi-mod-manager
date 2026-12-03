@@ -1379,11 +1379,23 @@ class ModManagerGUI:
         choices = [UNCLASSIFIED] + [n.strip() for n in names
                                    if isinstance(n, str) and n.strip()]
         choice_var = tk.StringVar(value=mod.character or UNCLASSIFIED)
-        ttk.Combobox(dialog, textvariable=choice_var, values=choices,
-                     state="readonly", width=28).pack(padx=12, pady=(0, 12))
+        combo = ttk.Combobox(dialog, textvariable=choice_var, values=choices,
+                             width=28)
+        combo.pack(padx=12, pady=(0, 12))
+        tk.Label(dialog, text="输入关键字可搜索角色", font=FONT_SMALL,
+                 bg=COLORS["bg"], fg=COLORS["muted"]).pack(
+                     anchor=tk.W, padx=12, pady=(0, 8))
+
+        def on_search(_event=None):
+            typed = choice_var.get().strip().lower()
+            combo["values"] = [c for c in choices if typed in c.lower()] or choices
+
+        combo.bind("<KeyRelease>", on_search)
 
         def on_ok():
-            selected = choice_var.get() or UNCLASSIFIED
+            typed = choice_var.get().strip()
+            selected = next((c for c in choices if c.lower() == typed.lower()),
+                            typed or UNCLASSIFIED)
             dialog.destroy()
             on_save(selected)
 
