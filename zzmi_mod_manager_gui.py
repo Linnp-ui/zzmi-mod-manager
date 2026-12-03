@@ -155,6 +155,17 @@ def settings_path() -> Path:
     return Path.home() / "AppData" / "Roaming" / REMINDER_APP_NAME / "settings.json"
 
 
+def set_window_icon(window) -> None:
+    """与桌面快捷方式同款：沿用 XXMI Launcher 默认主题的窗口图标。"""
+    appdata = os.environ.get("APPDATA")
+    base = Path(appdata) if appdata else Path.home() / "AppData" / "Roaming"
+    icon = base / "XXMI Launcher" / "Themes" / "Default" / "window-icon.ico"
+    try:
+        window.iconbitmap(str(icon))
+    except Exception:
+        pass
+
+
 def _read_settings(path_override: Optional[Path] = None) -> dict:
     try:
         path = Path(path_override) if path_override is not None else settings_path()
@@ -386,6 +397,7 @@ def show_startup_reminder(root: "tk.Tk") -> None:
 
     try:
         dialog = tk.Toplevel(root)
+        set_window_icon(dialog)
         dialog.title("运行提醒")
         dialog.transient(root)
         dialog.grab_set()
@@ -944,6 +956,7 @@ class ModManagerGUI:
 
         self.context_menu = tk.Menu(self.root, tearoff=0)
         self.context_menu.add_command(label="★ 收藏", command=self._on_favorite_menu)
+        self.context_menu.add_command(label="设置角色分类…", command=self._on_classify_menu)
 
         # 右侧详情面板（左侧留白，标题不贴分割线）
         detail_wrap = ttk.Frame(content_pane, padding=(6, 0, 0, 0))
@@ -1116,6 +1129,20 @@ class ModManagerGUI:
             return
         self._set_favorite(self._menu_target, self._menu_target not in self.favorites)
 
+    def _on_classify_menu(self):
+        base_name = self._menu_target
+        if base_name is None:
+            return
+        mod = next((m for m in self.manager.list_mods()
+                    if m.base_name == base_name), None)
+        if mod is None:
+            return
+
+        def on_save(selected: str):
+            self._apply_character_choice(mod, selected)
+
+        self._ask_character(mod, "手动分类", "请选择该 Mod 的角色分类：", on_save)
+
     def _on_left_click(self, event):
         """组头不参与选择，避免点击高亮盖掉组头底色。"""
         iid = self.mod_tree.identify_row(event.y)
@@ -1260,6 +1287,42 @@ class ModManagerGUI:
         self._refresh_list()
         self.status_var.set("已设置角色分类: " + mod.display_name + " -> " + character)
 
+    def _ask_character(self, mod: "Mod", title: str, prompt: str, on_save) -> None:
+        """角色选择弹窗：保存时回调选中的角色名，取消不回调。"""
+        dialog = tk.Toplevel(self.root)
+        set_window_icon(dialog)
+        dialog.title(title)
+        dialog.transient(self.root)
+        dialog.grab_set()
+        dialog.resizable(False, False)
+        dialog.configure(bg=COLORS["bg"])
+        tk.Label(dialog, text=prompt, font=FONT_BODY,
+                 bg=COLORS["bg"], fg=COLORS["text"]).pack(
+                     anchor=tk.W, padx=12, pady=(12, 4))
+        tk.Label(dialog, text=mod.display_name, font=FONT_TITLE,
+                 bg=COLORS["bg"], fg=COLORS["text"]).pack(anchor=tk.W, padx=12, pady=(0, 10))
+        names = _read_settings().get(CHARACTERS_SETTINGS_KEY, [])
+        if not isinstance(names, list):
+            names = []
+        choices = [UNCLASSIFIED] + [n.strip() for n in names
+                                   if isinstance(n, str) and n.strip()]
+        choice_var = tk.StringVar(value=mod.character or UNCLASSIFIED)
+        ttk.Combobox(dialog, textvariable=choice_var, values=choices,
+                     state="readonly", width=28).pack(padx=12, pady=(0, 12))
+
+        def on_ok():
+            selected = choice_var.get() or UNCLASSIFIED
+            dialog.destroy()
+            on_save(selected)
+
+        ttk.Button(dialog, text="保存", style="Accent.TButton",
+                   command=on_ok).pack(pady=(0, 10))
+        dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+        dialog.update_idletasks()
+        x = (dialog.winfo_screenwidth() - dialog.winfo_reqwidth()) // 2
+        y = (dialog.winfo_screenheight() - dialog.winfo_reqheight()) // 2
+        dialog.geometry(f"+{x}+{y}")
+
     def _prompt_uncertain_characters(self) -> None:
         """低置信度 mod 逐个让用户确认一次，结果记入本地映射表。"""
         pending = [m for m in getattr(self.manager, "uncertain_mods", [])
@@ -1269,39 +1332,12 @@ class ModManagerGUI:
         mod = pending[0]
         self._prompted_uncertain.add(mod.base_name)
 
-        dialog = tk.Toplevel(self.root)
-        dialog.title("未识别角色分类")
-        dialog.transient(self.root)
-        dialog.grab_set()
-        dialog.resizable(False, False)
-        dialog.configure(bg=COLORS["bg"])
-        tk.Label(dialog, text="无法自动识别角色，请选择该 Mod 的分类：",
-                 font=FONT_BODY, bg=COLORS["bg"], fg=COLORS["text"]).pack(
-                     anchor=tk.W, padx=12, pady=(12, 4))
-        tk.Label(dialog, text=mod.display_name, font=FONT_TITLE,
-                 bg=COLORS["bg"], fg=COLORS["text"]).pack(anchor=tk.W, padx=12, pady=(0, 10))
-        names = _read_settings().get(CHARACTERS_SETTINGS_KEY, [])
-        if not isinstance(names, list):
-            names = []
-        choices = [UNCLASSIFIED] + [n.strip() for n in names
-                                   if isinstance(n, str) and n.strip()]
-        choice_var = tk.StringVar(value=UNCLASSIFIED)
-        ttk.Combobox(dialog, textvariable=choice_var, values=choices,
-                     state="readonly", width=28).pack(padx=12, pady=(0, 12))
-
-        def on_save():
-            selected = choice_var.get() or UNCLASSIFIED
-            dialog.destroy()
+        def on_save(selected: str):
             self._apply_character_choice(mod, selected)
             self.root.after(0, self._prompt_uncertain_characters)
 
-        ttk.Button(dialog, text="保存", style="Accent.TButton",
-                   command=on_save).pack(pady=(0, 10))
-        dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
-        dialog.update_idletasks()
-        x = (dialog.winfo_screenwidth() - dialog.winfo_reqwidth()) // 2
-        y = (dialog.winfo_screenheight() - dialog.winfo_reqheight()) // 2
-        dialog.geometry(f"+{x}+{y}")
+        self._ask_character(mod, "未识别角色分类",
+                            "无法自动识别角色，请选择该 Mod 的分类：", on_save)
 
     def _update_characters(self):
         """从 GameBanana 拉取官方角色分类并缓存。"""
@@ -1324,6 +1360,7 @@ def main():
     try:
         # 创建主窗口
         root = tk.Tk()
+        set_window_icon(root)
 
         # 创建管理器
         manager = ModManager()

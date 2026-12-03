@@ -129,6 +129,57 @@ class AutoClassifyTest(unittest.TestCase):
         self.assertEqual(mod.character, "Yixuan")
         obj._refresh_list.assert_called_once_with()
 
+    def test_ask_character_preselects_current_and_calls_on_save(self):
+        obj = object.__new__(gui.ModManagerGUI)
+        obj.root = MagicMock()
+        mod = self.make_mod("weird", character="Yixuan")
+        dialog = MagicMock()
+        var = MagicMock()
+        var.get.return_value = "Roxy"
+        with patch.object(gui, "settings_path", return_value=self.settings), \
+             patch.object(gui.tk, "Toplevel", return_value=dialog), \
+             patch.object(gui, "set_window_icon"), \
+             patch.object(gui.tk, "Label"), \
+             patch.object(gui.tk, "StringVar", return_value=var) as stringvar, \
+             patch.object(gui.ttk, "Combobox") as combo, \
+             patch.object(gui.ttk, "Button") as button:
+            saved = []
+            obj._ask_character(mod, "手动分类", "请选择该 Mod 的角色分类：", saved.append)
+        self.assertEqual(stringvar.call_args.kwargs["value"], "Yixuan")
+        values = combo.call_args.kwargs["values"]
+        self.assertEqual(values[0], gui.UNCLASSIFIED)
+        self.assertIn("Hoshimi Miyabi", values)
+        button.call_args.kwargs["command"]()
+        self.assertEqual(saved, ["Roxy"])
+
+    def test_prompt_uncertain_uses_shared_dialog_and_chains_next(self):
+        obj = object.__new__(gui.ModManagerGUI)
+        obj._prompted_uncertain = set()
+        obj.root = MagicMock()
+        obj.manager = MagicMock()
+        mod = self.make_mod("weird")
+        obj.manager.uncertain_mods = [mod]
+        obj._ask_character = MagicMock()
+        obj._apply_character_choice = MagicMock()
+        obj._prompt_uncertain_characters()
+        obj._ask_character.assert_called_once()
+        obj._ask_character.call_args.args[-1]("Yixuan")
+        obj._apply_character_choice.assert_called_once_with(mod, "Yixuan")
+        obj.root.after.assert_called_once_with(0, obj._prompt_uncertain_characters)
+
+    def test_classify_menu_opens_dialog_and_applies_choice(self):
+        obj = object.__new__(gui.ModManagerGUI)
+        obj._menu_target = "weird"
+        obj.manager = MagicMock()
+        mod = self.make_mod("weird", character="Yixuan")
+        obj.manager.list_mods.return_value = [mod]
+        obj._ask_character = MagicMock()
+        obj._apply_character_choice = MagicMock()
+        obj._on_classify_menu()
+        obj._ask_character.assert_called_once()
+        obj._ask_character.call_args.args[-1]("Roxy")
+        obj._apply_character_choice.assert_called_once_with(mod, "Roxy")
+
 
 if __name__ == "__main__":
     unittest.main()
