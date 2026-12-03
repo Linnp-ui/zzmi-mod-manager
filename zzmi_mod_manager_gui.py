@@ -14,6 +14,7 @@ import math
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 import configparser
+import ctypes
 import io
 import re
 import urllib.request
@@ -36,6 +37,7 @@ except ImportError:
 STARTUP_REMINDER_TEXT = "修改 mod 前请关闭 XXMI Launcher，避免文件锁导致重命名失败。"
 REMINDER_SETTINGS_KEY = "show_startup_reminder"
 REMINDER_APP_NAME = "ZZMI Mod Manager"
+APP_USER_MODEL_ID = "ZZMI.ModManager"
 FAVORITE_SETTINGS_KEY = "favorite_mods"
 CHARACTERS_SETTINGS_KEY = "characters"
 CHARACTER_OVERRIDES_KEY = "character_overrides"
@@ -162,6 +164,16 @@ def set_window_icon(window) -> None:
     icon = base / "XXMI Launcher" / "Themes" / "Default" / "window-icon.ico"
     try:
         window.iconbitmap(str(icon))
+    except Exception:
+        pass
+
+
+def set_app_user_model_id(app_id: str = APP_USER_MODEL_ID) -> None:
+    """显式指定任务栏分组 AppID，避免回退到 python.exe 的图标。"""
+    if sys.platform != "win32":
+        return
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(app_id)
     except Exception:
         pass
 
@@ -1358,6 +1370,9 @@ class ModManagerGUI:
 def main():
     """主函数"""
     try:
+        # 任务栏图标分组必须在窗口创建前指定
+        set_app_user_model_id()
+
         # 创建主窗口
         root = tk.Tk()
         set_window_icon(root)
