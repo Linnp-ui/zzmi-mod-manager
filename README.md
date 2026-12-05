@@ -5,7 +5,7 @@
 独立 Tkinter GUI，用于管理 XXMI Launcher 中的 ZZMI（Zenless Zone Zero）mod。
 GUI 入口 `zzmi_mod_manager_gui.py`，不带参数；另有纯标准库 CLI fallback `zzmi_mod_manager_simple.py`。
 
-GitHub Release exe：[v1.0.0 / Windows x64](https://github.com/Linnp-ui/zzmi-mod-manager/releases/tag/v1.0.0)；本地 `ZZMI Mod Manager.exe`；GitHub asset `ZZMI.Mod.Manager.exe`。
+GitHub Release exe：[v1.4.0 / Windows x64](https://github.com/Linnp-ui/zzmi-mod-manager/releases/tag/v1.4.0)；本地 `ZZMI Mod Manager.exe`；GitHub asset `ZZMI.Mod.Manager.exe`。
 
 ### 运行环境
 
@@ -42,7 +42,7 @@ XXMI Launcher 路径自动探测顺序：
 
 ### 使用
 
-窗口标题 `ZZMI Mod Manager`，约 `1100x840`；工具栏 **刷新** + **统计**。
+窗口标题 `ZZMI Mod Manager`，约 `1100x840`；工具栏 **刷新** / **更新角色分类** / **多选模式** + 搜索框。
 
 #### 左侧 Mod 列表
 
@@ -50,6 +50,8 @@ XXMI Launcher 路径自动探测顺序：
 - 按角色分组 `── <角色> (<count>) ──`；`未分类/其他` 最后；分组标题不可选。
 - **双击** mod 行切换启用/禁用；**无确认弹窗**。
 - **右键**可收藏 / 设置角色分类 / **删除 Mod**；删除会先弹确认框（列出名称，不可恢复），支持多选批量删除。
+- **多选模式**：按钮切换；进入或退出时清空已选 Mod；普通点击累加选中，Ctrl/Shift 范围选择。
+- 角色分类从 GameBanana 同步（含 Sunbringer 三个子角色：Eldreda / Lindverne / Dracaene Sunbringer），也可右键手动设置。
 - 状态栏 `总计 / 启用 / 禁用`；操作结果 `已启用/已禁用`；删除显示 `已删除 N 项`；失败 `切换失败` / `失败: <名称>`。
 - 刷新/切换后保留滚动位置与选择。
 
@@ -91,12 +93,12 @@ python -m PyInstaller --onefile --windowed --name "ZZMI Mod Manager" zzmi_mod_ma
 本环境 uv 管理 Python 时可用 `uvx pyinstaller ...`（PyInstaller 是 build 工具，不是项目运行依赖）。输出 `dist\ZZMI Mod Manager.exe`；`zzmi_mod_manager_simple.py` 打包。`dist/`, `build/`, `*.spec`, `*.exe` gitignore；exe 作为 release asset，不提交。`start_gui_hidden.vbs`（硬编码 `python.exe`+脚本路径）**未包含**进 repo/exe。
 
 ```powershell
-git tag v1.0.0
-git push origin v1.0.0
-gh release create v1.0.0 "dist\ZZMI Mod Manager.exe#Windows x64" --title "ZZMI Mod Manager v1.0.0"
+git tag v1.4.0
+git push origin v1.4.0
+gh release create v1.4.0 "dist\ZZMI Mod Manager.exe#Windows x64" --title "ZZMI Mod Manager v1.4.0"
 ```
 
-GitHub Release: https://github.com/Linnp-ui/zzmi-mod-manager/releases/tag/v1.0.0
+当前 GitHub Release: https://github.com/Linnp-ui/zzmi-mod-manager/releases/tag/v1.4.0
 asset: `ZZMI.Mod.Manager.exe`（GitHub 把空格改成点）。
 
 ### 注意 / 已知限制
@@ -104,7 +106,7 @@ asset: `ZZMI.Mod.Manager.exe`（GitHub 把空格改成点）。
 - GUI 不带 CLI 参数；无 `zzmi_mod_manager.py`。
 - Windows stdout/stderr UTF-8 `errors='replace'`。
 - UI 中文；字体 `SimSun`。
-- 未签名 exe；未在本 README 重新验证 CI/运行 exe。
+- 未签名 exe；v1.4.0 的 CI 打包已验证通过，未在本机运行 exe。
 - `backup_mods` 未接按钮；无 restore；`mod_description`/`mod_version`/`mod_author` 解析不显示；`condition`/`type`/`$var` 不显示。
 
 ### 测试

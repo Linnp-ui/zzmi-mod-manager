@@ -5,7 +5,7 @@
 Standalone Tkinter GUI for managing ZZMI (Zenless Zone Zero) mods in XXMI Launcher.
 GUI entry point `zzmi_mod_manager_gui.py`, no arguments; separate stdlib-only CLI fallback `zzmi_mod_manager_simple.py`.
 
-GitHub Release exe: [v1.0.0 / Windows x64](https://github.com/Linnp-ui/zzmi-mod-manager/releases/tag/v1.0.0); local `ZZMI Mod Manager.exe`; GitHub asset `ZZMI.Mod.Manager.exe`.
+GitHub Release exe: [v1.4.0 / Windows x64](https://github.com/Linnp-ui/zzmi-mod-manager/releases/tag/v1.4.0); local `ZZMI Mod Manager.exe`; GitHub asset `ZZMI.Mod.Manager.exe`.
 
 ### Requirements
 
@@ -42,14 +42,17 @@ XXMI Launcher path auto-detection:
 
 ### Usage
 
-Window title `ZZMI Mod Manager`, ~`1100x840`; toolbar **刷新** (refresh) + **统计** (stats).
+Window title `ZZMI Mod Manager`, ~`1100x840`; toolbar **刷新** (refresh) / **更新角色分类** (sync characters) / **多选模式** (multi-select) + a search box.
 
 #### Mod list (left)
 
 - All directories under `ZZMI/Mods` shown as `[启用] <name>` / `[禁用] <name>`.
 - Grouped by character (`── <角色> (<count>) ──`); `未分类/其他` last; group headers not selectable.
 - **Double-click** a mod row to toggle; **no confirmation dialog**.
-- Status bar `总计 / 启用 / 禁用`; `已启用/已禁用`; `切换失败` on failure.
+- **Right-click** to favorite, set character, or **delete a mod**; deletion asks for confirmation (lists names, irreversible) and supports batch deletion.
+- **Multi-select**: toggled by button; entering or exiting clears the current selection; plain clicks accumulate, Ctrl/Shift select a range.
+- Characters are synced from GameBanana (including Sunbringer's three subcharacters: Eldreda / Lindverne / Dracaene Sunbringer); manual override via right-click.
+- Status bar `总计 / 启用 / 禁用`; `已启用/已禁用`; `已删除 N 项` after deletion; `切换失败` / `失败: <name>` on failure.
 - Scroll position and selection preserved.
 
 #### Mod info (right)
@@ -90,12 +93,12 @@ python -m PyInstaller --onefile --windowed --name "ZZMI Mod Manager" zzmi_mod_ma
 On uv-managed Python, use `uvx pyinstaller ...` (PyInstaller is a build tool, not a runtime dependency). Output `dist\ZZMI Mod Manager.exe`; `zzmi_mod_manager_simple.py` bundled. `dist/`, `build/`, `*.spec`, `*.exe` gitignored; exe is a release asset, not committed. `start_gui_hidden.vbs` (hardcoded `python.exe` + script path) is **not** included.
 
 ```powershell
-git tag v1.0.0
-git push origin v1.0.0
-gh release create v1.0.0 "dist\ZZMI Mod Manager.exe#Windows x64" --title "ZZMI Mod Manager v1.0.0"
+git tag v1.4.0
+git push origin v1.4.0
+gh release create v1.4.0 "dist\ZZMI Mod Manager.exe#Windows x64" --title "ZZMI Mod Manager v1.4.0"
 ```
 
-Release: https://github.com/Linnp-ui/zzmi-mod-manager/releases/tag/v1.0.0
+Current release: https://github.com/Linnp-ui/zzmi-mod-manager/releases/tag/v1.4.0
 asset: `ZZMI.Mod.Manager.exe` (GitHub converts spaces to dots).
 
 ### Notes / known limitations
@@ -103,7 +106,7 @@ asset: `ZZMI.Mod.Manager.exe` (GitHub converts spaces to dots).
 - GUI takes no CLI arguments; no `zzmi_mod_manager.py`.
 - On Windows, stdout/stderr reconfigured UTF-8 `errors='replace'`.
 - UI strings Chinese; fonts `SimSun`.
-- Unsigned exe; this README does not re-verify CI or running exe.
+- Unsigned exe; the v1.4.0 CI build was verified, but the exe was not run locally.
 - `backup_mods` not wired; no restore; `mod_description`/`mod_version`/`mod_author` parsed not displayed; `condition`/`type`/`$var` not displayed.
 
 ### Tests
