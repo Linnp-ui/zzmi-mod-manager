@@ -49,14 +49,15 @@ XXMI Launcher 路径自动探测顺序：
 - `ZZMI/Mods` 下所有目录显示为 `[启用] <name>` / `[禁用] <name>`。
 - 按角色分组 `── <角色> (<count>) ──`；`未分类/其他` 最后；分组标题不可选。
 - **双击** mod 行切换启用/禁用；**无确认弹窗**。
-- 状态栏 `总计 / 启用 / 禁用`；操作结果 `已启用/已禁用`；失败 `切换失败`。
+- **右键**可收藏 / 设置角色分类 / **删除 Mod**；删除会先弹确认框（列出名称，不可恢复），支持多选批量删除。
+- 状态栏 `总计 / 启用 / 禁用`；操作结果 `已启用/已禁用`；删除显示 `已删除 N 项`；失败 `切换失败` / `失败: <名称>`。
 - 刷新/切换后保留滚动位置与选择。
 
 #### 右侧 Mod 信息
 
 - 预览图来自 `<mod>/preview/`，第一个排序后 `.png/.gif/.ppm/.pgm`；约缩放 360px；否则提示。
 - `状态`, `文件夹`, `角色分类`, `大小`, `文件数`。
-- **服饰/部件切换按键（仅展示）**：任意 `.ini` 的 `[Key*]`；显示 `section`, `key`+`back`, 来源；`key`+`back` 合并；`type`, `condition`, `$var = value` 仅用于合并/是否显示，**不显示**；`no_*` 去掉；方向键 `↑↓←→`；方向键条目最后；按 `section+key+type` 合并；无 `key`/`back`/`type`/`$var` 的条目跳过。
+- **服饰/部件切换按键（仅展示）**：任意 `.ini` 的 `[Key*]`；显示 `section`, `key`+`back`, 来源；`key`+`back` 合并；`type`, `condition`, `$var = value` 仅用于合并/是否显示，**不显示**；`no_*`（含 `no_modifiers`）去掉，`/` 等按键保留；方向键 `↑↓←→`、鼠标键 `左键/右键/中键`；方向键条目最后；按 `section+key+type` 合并；无 `key`/`back`/`type`/`$var` 的条目跳过。
 - 任意 `.ini` `[Constants]` `mod_name`, `mod_description`, `mod_version`, `mod_author`；`mod_name` 覆盖显示名；description/version/author **不显示**；INI 解析错误忽略。
 
 ### CLI fallback

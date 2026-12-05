@@ -20,12 +20,24 @@ class CharacterFetchTest(unittest.TestCase):
     def test_fetch_parses_names_from_api(self):
         payload = json.dumps([{"_sName": "Velina Airgid"}, {"_sName": "Sunna"},
                               {"_sName": ""}, {"_x": "no name"}]).encode("utf-8")
-        with patch.object(gui.urllib.request, "urlopen", return_value=fake_response(payload)) as call:
+        subs = json.dumps([{"_sName": "Eldreda Sunbringer"},
+                           {"_sName": "Lindverne Sunbringer"},
+                           {"_sName": "Dracaene Sunbringer"}]).encode("utf-8")
+        with patch.object(gui.urllib.request, "urlopen",
+                          side_effect=[fake_response(payload), fake_response(subs)]) as call:
             names = gui.fetch_character_names()
-        self.assertEqual(names, ["Velina Airgid", "Sunna"])
-        self.assertEqual(call.call_args.args[0].full_url, gui.GAMEBANANA_CATEGORIES_URL)
-        self.assertEqual(call.call_args.args[0].headers["User-agent"], gui.CHARACTER_USER_AGENT)
-        self.assertEqual(call.call_args.kwargs["timeout"], gui.CHARACTER_FETCH_TIMEOUT)
+        self.assertEqual(names, ["Velina Airgid", "Sunna", "Eldreda Sunbringer",
+                                 "Lindverne Sunbringer", "Dracaene Sunbringer"])
+        self.assertEqual([c.args[0].full_url for c in call.call_args_list],
+                         [gui.GAMEBANANA_CATEGORIES_URL, gui.SUNBRINGER_SUBCATEGORIES_URL])
+        self.assertEqual(call.call_args_list[0].args[0].headers["User-agent"], gui.CHARACTER_USER_AGENT)
+        self.assertEqual(call.call_args_list[0].kwargs["timeout"], gui.CHARACTER_FETCH_TIMEOUT)
+
+    def test_fetch_subcategory_failure_keeps_main_names(self):
+        payload = json.dumps([{"_sName": "Sunbringer"}]).encode("utf-8")
+        with patch.object(gui.urllib.request, "urlopen",
+                          side_effect=[fake_response(payload), OSError("offline")]):
+            self.assertEqual(gui.fetch_character_names(), ["Sunbringer"])
 
     def test_fetch_rejects_bad_json_and_empty_list(self):
         with patch.object(gui.urllib.request, "urlopen", return_value=fake_response(b"{bad")):

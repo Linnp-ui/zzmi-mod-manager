@@ -47,6 +47,7 @@ INI_VOTE_MIN = 3
 INI_VOTE_RATIO = 0.8
 HASH_MATCH_MIN = 2
 GAMEBANANA_CATEGORIES_URL = "https://gamebanana.com/apiv11/ModCategory/30305/SubCategories"
+SUNBRINGER_SUBCATEGORIES_URL = "https://gamebanana.com/apiv11/ModCategory/52084/SubCategories"
 CHARACTER_FETCH_TIMEOUT = 10
 CHARACTER_USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                         "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36")
@@ -308,8 +309,7 @@ def _alias_variants(name: str) -> List[str]:
     return [v for v in variants if v]
 
 
-def fetch_character_names(url: str = GAMEBANANA_CATEGORIES_URL,
-                          timeout: int = CHARACTER_FETCH_TIMEOUT) -> List[str]:
+def _fetch_category_names(url: str, timeout: int) -> List[str]:
     request = urllib.request.Request(url, headers={"User-Agent": CHARACTER_USER_AGENT})
     with urllib.request.urlopen(request, timeout=timeout) as response:
         data = json.loads(response.read().decode("utf-8"))
@@ -321,6 +321,16 @@ def fetch_character_names(url: str = GAMEBANANA_CATEGORIES_URL,
     if not names:
         raise ValueError("角色分类列表为空")
     return names
+
+
+def fetch_character_names(url: str = GAMEBANANA_CATEGORIES_URL,
+                          timeout: int = CHARACTER_FETCH_TIMEOUT) -> List[str]:
+    names = _fetch_category_names(url, timeout)
+    try:
+        names.extend(_fetch_category_names(SUNBRINGER_SUBCATEGORIES_URL, timeout))
+    except Exception:
+        pass  # 二级分类失败时保留顶层角色列表
+    return list(dict.fromkeys(names))
 
 
 def set_character_names(names: List[str]) -> None:
@@ -409,7 +419,7 @@ def build_hash_table(mods: List["Mod"]) -> Dict[str, str]:
 
 
 def classify_mods(mods: List["Mod"], path_override: Optional[Path] = None) -> List["Mod"]:
-    """组合分类：人工覆盖 > hash > INI 段名投票 > 文件夹名；返回低置信度 mod。"""
+    """组合分类：人工覆盖 > hash > INI 段名投票 > 文件夹名；分类名统一为官方角色名。"""
     data = _read_settings(path_override)
     overrides = data.get(CHARACTER_OVERRIDES_KEY, {})
     if not isinstance(overrides, dict):
@@ -417,9 +427,17 @@ def classify_mods(mods: List["Mod"], path_override: Optional[Path] = None) -> Li
     official = data.get(CHARACTERS_SETTINGS_KEY, [])
     if not isinstance(official, list):
         official = []
+    aliases = _aliases_from_names(official)
+
+    def resolve(char: str) -> str:
+        value = (char or "").strip()
+        return aliases.get(value.lower(), canonical_character(value, official))
+
+    overrides = {k: resolve(v) for k, v in overrides.items()}
     hash_table = data.get(HASH_CHARACTERS_KEY)
     if not isinstance(hash_table, dict):
         hash_table = build_hash_table(mods)
+    hash_table = {h: resolve(c) for h, c in hash_table.items()}
 
     uncertain: List[Mod] = []
     for mod in mods:
@@ -441,12 +459,15 @@ def classify_mods(mods: List["Mod"], path_override: Optional[Path] = None) -> Li
         if votes:
             top, count = votes.most_common(1)[0]
             if count >= INI_VOTE_MIN and count / sum(votes.values()) >= INI_VOTE_RATIO:
-                mod.character = top
+                mod.character = resolve(top)
                 continue
+        mod.character = resolve(mod.character)
         if not mod.character or mod.character == UNCLASSIFIED:
             uncertain.append(mod)
 
-    if data.get(HASH_CHARACTERS_KEY) != hash_table:
+    if (data.get(CHARACTER_OVERRIDES_KEY) != overrides
+            or data.get(HASH_CHARACTERS_KEY) != hash_table):
+        data[CHARACTER_OVERRIDES_KEY] = overrides
         data[HASH_CHARACTERS_KEY] = hash_table
         _write_settings(path_override, data)
     return uncertain
@@ -506,7 +527,7 @@ def show_startup_reminder(root: "tk.Tk") -> None:
     dialog.wait_window(dialog)
 
 
-_ARROW_NAMES = ("vk_up", "vk_down", "vk_left", "vk_right", "vk_rbutton")
+_ARROW_NAMES = ("vk_up", "vk_down", "vk_left", "vk_right")
 
 
 def _is_arrow_key(key_text: str) -> bool:
@@ -520,9 +541,13 @@ def _is_arrow_key(key_text: str) -> bool:
 
 
 # 方向键显示为箭头符号，去掉 VK_/0x 前缀
-_ARROW_TOKEN_RE = re.compile(r"\b(vk_up|vk_down|vk_left|vk_right|vk_rbutton|0x2[5-8])\b", re.IGNORECASE)
+_ARROW_TOKEN_RE = re.compile(
+    r"\b(vk_up|vk_down|vk_left|vk_right|vk_lbutton|vk_rbutton|vk_mbutton|0x2[5-8])\b",
+    re.IGNORECASE,
+)
 _ARROW_SYMBOLS = {
-    "vk_up": "↑", "vk_down": "↓", "vk_left": "←", "vk_right": "→", "vk_rbutton": "↓",
+    "vk_up": "↑", "vk_down": "↓", "vk_left": "←", "vk_right": "→",
+    "vk_lbutton": "左键", "vk_rbutton": "右键", "vk_mbutton": "中键",
     "0x25": "←", "0x26": "↑", "0x27": "→", "0x28": "↓",
 }
 
@@ -532,13 +557,13 @@ def _symbolize_arrows(key_text: str) -> str:
 
 
 # no_ 修饰键前缀（如 no_Shift）的条目不展示
-_NO_MODIFIER_RE = re.compile(r"\bno_(?:shift|ctrl|alt|windows)\b", re.IGNORECASE)
+_NO_MODIFIER_RE = re.compile(r"\bno_(?:shift|ctrl|alt|windows|modifiers)\b", re.IGNORECASE)
 
 
 def _strip_no_modifiers(key_text: str) -> str:
-    """展示时剔除 no_ 修饰键前缀（如 no_Shift），保留其余按键"""
+    """展示时剔除 no_ 修饰键前缀（如 no_Shift），保留其余按键（含 "/" 这类菜单键）"""
     cleaned = _NO_MODIFIER_RE.sub(" ", key_text)
-    return re.sub(r"\s+", " ", cleaned).strip().strip("/").strip()
+    return re.sub(r"\s+", " ", cleaned).strip()
 
 
 class Mod:
@@ -556,33 +581,34 @@ class Mod:
         ("仪玄", "Yixuan"),
         ("仪泓", "Yixuan"),
         ("御泓", "Yixuan"),
-        ("jane", "Jane"),
-        ("janedoe", "Jane"),
-        ("简", "Jane"),
-        ("roxy", "Roxy"),
-        ("roxyoutfitredesignmod", "Roxy"),
-        ("velina", "Velina"),
-        ("velinalune", "Velina"),
+        ("jane", "Jane Doe"),
+        ("janedoe", "Jane Doe"),
+        ("简", "Jane Doe"),
+        ("roxy", "Roxy Ifrita Pryce"),
+        ("roxyoutfitredesignmod", "Roxy Ifrita Pryce"),
+        ("velina", "Velina Airgid"),
+        ("velinalune", "Velina Airgid"),
         ("belle", "Belle"),
         ("bellebunny", "Belle"),
-        ("nicole", "Nicole"),
-        ("nicolearia", "Nicole"),
-        ("phoenix", "Phoenix"),
-        ("phoenixmaid", "Phoenix"),
-        ("remielledan", "Remielledan"),
-        ("remiel", "Remielledan"),
-        ("sigrid", "Sigrid"),
-        ("vivian", "Vivian"),
-        ("yuzuha", "Yuzuha"),
-        ("eyelyn", "Eyelyn"),
-        ("wilhelmina", "Eyelyn"),
-        ("astrayao", "Astrayao"),
-        ("exeyao", "Astrayao"),
-        ("yeshunguang", "YeShunguang"),
-        ("yeshunguangnsfwtogglerecolor_567ff", "YeShunguang"),
+        ("nicole", "Nicole Demara"),
+        ("nicolearia", "Nicole Demara"),
+        ("phoenix", "Phoenix Reffaella"),
+        ("phoenixmaid", "Phoenix Reffaella"),
+        ("remielledan", "Remielle Dan"),
+        ("remiel", "Remielle Dan"),
+        ("sigrid", "Sigrid de L'Azur"),
+        ("vivian", "Vivian Banshee"),
+        ("yuzuha", "Yuzuha Ukinami"),
+        ("eyelyn", "Evelyn Chevalier"),
+        ("wilhelmina", "Evelyn Chevalier"),
+        ("astrayao", "Astra Yao"),
+        ("exeyao", "Astra Yao"),
+        ("yeshunguang", "Ye Shunguang"),
+        ("yeshunguangnsfwtogglerecolor_567ff", "Ye Shunguang"),
         ("promeia", "Promeia"),
-        ("claret", "Claret"),
+        ("claret", "Claret Flint"),
         ("eldreda", "Eldreda"),
+        ("rina", "Alexandrina Sebastiane"),
     ]
 
     def __init__(self, path: Path):
@@ -901,6 +927,22 @@ class ModManager:
         else:
             return self.enable_mod(mod_name)
 
+    def delete_mod(self, mod_name: str) -> bool:
+        """永久删除 mod 文件夹（兼容禁用前缀），成功后刷新列表。"""
+        mod = self.get_mod(mod_name)
+        if not mod:
+            disabled_name = f"DISABLED_{mod_name}"
+            mod = self.get_mod(disabled_name)
+        if not mod:
+            return False
+
+        try:
+            shutil.rmtree(mod.path)
+            self.refresh_mods()
+            return True
+        except Exception:
+            return False
+
     def backup_mods(self) -> Tuple[bool, str]:
         timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
         backup_dir = self.xxmi_path / "Backups" / ("mods_backup_" + timestamp)
@@ -950,6 +992,8 @@ class ModManagerGUI:
         self.mod_row_name: Dict[str, str] = {}  # tree iid -> mod name
         self.favorites: Set[str] = favorite_mods()
         self._menu_target: Optional[str] = None
+        self._menu_mods: List[Mod] = []
+        self.multi_select = False
         self._prompted_uncertain: Set[str] = set()
 
         # 窗口配置
@@ -986,6 +1030,9 @@ class ModManagerGUI:
                    command=self._refresh_list).pack(side=tk.LEFT, padx=2)
         ttk.Button(toolbar, text="更新角色分类",
                    command=self._update_characters).pack(side=tk.LEFT, padx=2)
+        self.multi_select_btn = ttk.Button(toolbar, text="多选模式",
+                                           command=self._toggle_multi_select)
+        self.multi_select_btn.pack(side=tk.LEFT, padx=2)
 
         ttk.Label(toolbar, text="搜索").pack(side=tk.RIGHT, padx=2)
         self.search_var = tk.StringVar(value="")
@@ -1006,7 +1053,7 @@ class ModManagerGUI:
         self.mod_tree = ttk.Treeview(
             list_frame,
             show="tree",
-            selectmode="browse",
+            selectmode="extended",
         )
         self.mod_tree.heading("#0", text="名称")
         self.mod_tree.column("#0", width=330, minwidth=160, stretch=True)
@@ -1029,6 +1076,7 @@ class ModManagerGUI:
         self.context_menu = tk.Menu(self.root, tearoff=0)
         self.context_menu.add_command(label="★ 收藏", command=self._on_favorite_menu)
         self.context_menu.add_command(label="设置角色分类…", command=self._on_classify_menu)
+        self.context_menu.add_command(label="删除 Mod", command=self._on_delete_menu)
 
         # 右侧详情面板（左侧留白，标题不贴分割线）
         detail_wrap = ttk.Frame(content_pane, padding=(6, 0, 0, 0))
@@ -1174,6 +1222,15 @@ class ModManagerGUI:
         self.selected_mod = None
         self._update_detail_panel(None)
 
+    def _selected_mods(self) -> List[Mod]:
+        mods = []
+        for iid in self.mod_tree.selection():
+            mod_name = self.mod_row_name.get(iid)
+            mod = self.manager.get_mod(mod_name) if mod_name else None
+            if mod is not None:
+                mods.append(mod)
+        return mods
+
     def _get_selected_mod_or_none(self) -> Optional[Mod]:
         """根据当前选中行解析 mod（组头返回 None）"""
         selection = self.mod_tree.selection()
@@ -1197,28 +1254,122 @@ class ModManagerGUI:
         self._update_listbox()
 
     def _on_favorite_menu(self):
-        if self._menu_target is None:
+        base_names = [m.base_name for m in getattr(self, "_menu_mods", [])]
+        if not base_names:
+            base_name = getattr(self, "_menu_target", None)
+            if base_name is None:
+                return
+            self._set_favorite(base_name, base_name not in self.favorites)
             return
-        self._set_favorite(self._menu_target, self._menu_target not in self.favorites)
+        add = any(b not in self.favorites for b in base_names)
+        try:
+            for b in base_names:
+                set_mod_favorite(b, add)
+        except Exception as e:
+            self.status_var.set("收藏保存失败: " + str(e))
+            return
+        for b in base_names:
+            if add:
+                self.favorites.add(b)
+            else:
+                self.favorites.discard(b)
+        self._update_listbox()
 
     def _on_classify_menu(self):
-        base_name = self._menu_target
-        if base_name is None:
-            return
-        mod = next((m for m in self.manager.list_mods()
-                    if m.base_name == base_name), None)
-        if mod is None:
-            return
+        mods = getattr(self, "_menu_mods", [])
+        if not mods:
+            base_name = getattr(self, "_menu_target", None)
+            if base_name is None:
+                return
+            mods = [m for m in self.manager.list_mods() if m.base_name == base_name]
+            if not mods:
+                return
+        if len(mods) == 1:
+            def on_save(selected: str):
+                self._apply_character_choice(mods[0], selected)
+            prompt = "请选择该 Mod 的角色分类："
+        else:
+            def on_save(selected: str):
+                self._apply_character_choice_batch(mods, selected)
+            prompt = f"请选择这 {len(mods)} 个 Mod 的角色分类："
+        self._ask_character(mods[0], "手动分类", prompt, on_save)
 
-        def on_save(selected: str):
-            self._apply_character_choice(mod, selected)
+    def _delete_mods(self, mods: List[Mod]) -> None:
+        """批量删除并刷新一次，结果写入状态栏。"""
+        deleted = 0
+        failed: List[str] = []
+        for mod in mods:
+            if self.manager.delete_mod(mod.name):
+                deleted += 1
+            else:
+                failed.append(mod.display_name)
+        self._refresh_list()
+        if failed:
+            self.status_var.set(f"已删除 {deleted} 项，失败: " + "、".join(failed))
+        else:
+            self.status_var.set(f"已删除 {deleted} 项")
 
-        self._ask_character(mod, "手动分类", "请选择该 Mod 的角色分类：", on_save)
+    def _on_delete_menu(self):
+        """右键菜单删除：先确认，再逐个删除（支持多选）。"""
+        mods = list(getattr(self, "_menu_mods", []))
+        if not mods:
+            return
+        names = "、".join(m.display_name for m in mods)
+        dialog = tk.Toplevel(self.root)
+        set_window_icon(dialog)
+        dialog.title("删除 Mod")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        dialog.resizable(False, False)
+        dialog.configure(bg=COLORS["bg"])
+        tk.Label(dialog, text="确定要永久删除以下 Mod 吗？此操作不可恢复。",
+                 font=FONT_BODY, bg=COLORS["bg"], fg=COLORS["text"]).pack(
+                     anchor=tk.W, padx=12, pady=(12, 4))
+        tk.Label(dialog, text=names, font=FONT_TITLE, wraplength=360,
+                 justify=tk.LEFT, bg=COLORS["bg"], fg=COLORS["text"]).pack(
+                     anchor=tk.W, padx=12, pady=(0, 10))
+
+        def on_ok():
+            dialog.destroy()
+            self._delete_mods(mods)
+
+        btn_frame = ttk.Frame(dialog)
+        btn_frame.pack(pady=(0, 10))
+        ttk.Button(btn_frame, text="取消", command=dialog.destroy).pack(side=tk.LEFT, padx=4)
+        ttk.Button(btn_frame, text="删除", style="Accent.TButton",
+                   command=on_ok).pack(side=tk.LEFT, padx=4)
+        dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+        dialog.update_idletasks()
+        x = (dialog.winfo_screenwidth() - dialog.winfo_reqwidth()) // 2
+        y = (dialog.winfo_screenheight() - dialog.winfo_reqheight()) // 2
+        dialog.geometry(f"+{x}+{y}")
+
+    def _toggle_multi_select(self):
+        self.multi_select = not self.multi_select
+        selection = self.mod_tree.selection()
+        if selection:
+            self.mod_tree.selection_remove(*selection)
+        self.selected_mod = None
+        self._update_detail_panel(None)
+        self.multi_select_btn.config(text="退出多选" if self.multi_select else "多选模式")
+        self.status_var.set("多选模式：普通点击累加，Ctrl/Shift 范围选择"
+                            if self.multi_select else "已退出多选")
+
+    def _accumulate_selection(self, iid: str):
+        selection = self.mod_tree.selection()
+        if iid in selection:
+            self.mod_tree.selection_remove(iid)
+        else:
+            self.mod_tree.selection_add(iid)
 
     def _on_left_click(self, event):
-        """组头不参与选择，避免点击高亮盖掉组头底色。"""
+        """组头不参与选择；多选模式下普通点击累加，Ctrl/Shift 交给 Treeview。"""
         iid = self.mod_tree.identify_row(event.y)
         if iid and not self.mod_row_name.get(iid):
+            return "break"
+        if (getattr(self, "multi_select", False) and iid
+                and not getattr(event, "state", 0) & 0x0005):
+            self.root.after(0, lambda: self._accumulate_selection(iid))
             return "break"
         return None
 
@@ -1230,9 +1381,13 @@ class ModManagerGUI:
         mod = self.manager.get_mod(mod_name)
         if mod is None:
             return
-        self._select_mod_by_name(mod_name)
+        selected = self._selected_mods()
+        if not any(m.name == mod.name for m in selected):
+            self._select_mod_by_name(mod_name)
+            selected = [mod]
+        self._menu_mods = selected
         self._menu_target = mod.base_name
-        label = "★ 取消收藏" if mod.base_name in self.favorites else "★ 收藏"
+        label = "★ 取消收藏" if all(m.base_name in self.favorites for m in selected) else "★ 收藏"
         self.context_menu.entryconfigure(0, label=label)
         self.context_menu.tk_popup(event.x_root, event.y_root, 0)
 
@@ -1327,19 +1482,30 @@ class ModManagerGUI:
         self.toggle_text.config(state="disabled")
 
     def _on_select(self, event):
-        """处理选择事件（仅mod行更新详情，分组标题忽略）"""
+        """单选显示详情，多选显示数量；组头忽略。"""
         selection = self.mod_tree.selection()
-        if selection and not self.mod_row_name.get(selection[0]):
-            self.mod_tree.selection_remove(*selection)
+        headers = [iid for iid in selection if not self.mod_row_name.get(iid)]
+        if headers:
+            self.mod_tree.selection_remove(*headers)
+            selection = self.mod_tree.selection()
+        mods = self._selected_mods()
+        if len(mods) > 1:
+            self.selected_mod = None
+            if hasattr(self, "info_title_var"):
+                self._update_detail_panel(None)
+                self.info_title_var.set(f"已选 {len(mods)} 项")
+                self.info_basic_var.set("右键可批量设置角色分类/收藏；双击只切换一项")
             return
-        mod = self._get_selected_mod_or_none()
+        mod = mods[0] if mods else None
         if mod is not None:
             self.selected_mod = mod
             self._update_detail_panel(mod)
 
     def _on_double_click(self, event):
-        """双击切换状态 - 无弹窗确认"""
-        mod = self._get_selected_mod_or_none()
+        """双击切换状态 - 始终只作用于双击的那一项"""
+        iid = self.mod_tree.identify_row(event.y)
+        mod_name = self.mod_row_name.get(iid) if iid else None
+        mod = self.manager.get_mod(mod_name) if mod_name else None
         if mod is None:
             return
 
@@ -1359,6 +1525,14 @@ class ModManagerGUI:
         self._refresh_list()
         self.status_var.set("已设置角色分类: " + mod.display_name + " -> " + character)
 
+    def _apply_character_choice_batch(self, mods: List["Mod"], character: str) -> None:
+        """批量保存角色分类，一次落盘并刷新。"""
+        for mod in mods:
+            set_character_override(mod.base_name, character)
+            mod.character = character
+        self._refresh_list()
+        self.status_var.set(f"已设置角色分类: {len(mods)} 项 -> {character}")
+
     def _ask_character(self, mod: "Mod", title: str, prompt: str, on_save) -> None:
         """角色选择弹窗：保存时回调选中的角色名，取消不回调。"""
         dialog = tk.Toplevel(self.root)
@@ -1376,8 +1550,8 @@ class ModManagerGUI:
         names = _read_settings().get(CHARACTERS_SETTINGS_KEY, [])
         if not isinstance(names, list):
             names = []
-        choices = [UNCLASSIFIED] + [n.strip() for n in names
-                                   if isinstance(n, str) and n.strip()]
+        choices = [UNCLASSIFIED] + sorted(n.strip() for n in names
+                                         if isinstance(n, str) and n.strip())
         choice_var = tk.StringVar(value=mod.character or UNCLASSIFIED)
         combo = ttk.Combobox(dialog, textvariable=choice_var, values=choices,
                              width=28)

@@ -177,8 +177,8 @@ class AutoClassifyTest(unittest.TestCase):
         var.get.return_value = "zzz"
         on_search()
         instance.__setitem__.assert_called_with("values", [
-            gui.UNCLASSIFIED, "Hoshimi Miyabi", "Roxy Ifrita Pryce",
-            "Norma Hollowell", "Lucia Elowen", "Seed", "Yixuan"])
+            gui.UNCLASSIFIED, "Hoshimi Miyabi", "Lucia Elowen",
+            "Norma Hollowell", "Roxy Ifrita Pryce", "Seed", "Yixuan"])
 
     def test_ask_character_save_normalizes_or_keeps_custom_text(self):
         obj = object.__new__(gui.ModManagerGUI)
@@ -231,6 +231,24 @@ class AutoClassifyTest(unittest.TestCase):
         obj._ask_character.assert_called_once()
         obj._ask_character.call_args.args[-1]("Roxy")
         obj._apply_character_choice.assert_called_once_with(mod, "Roxy")
+
+
+    def test_classify_mods_canonicalizes_stored_names_to_official(self):
+        data = json.loads(self.settings.read_text(encoding="utf-8"))
+        data[gui.CHARACTER_OVERRIDES_KEY] = {
+            "foo": "jane", "bar": gui.UNCLASSIFIED, "baz": "eldreda",
+        }
+        data[gui.HASH_CHARACTERS_KEY] = {"11111111": "roxy"}
+        self.settings.write_text(json.dumps(data), encoding="utf-8")
+        mod = self.make_mod("foo", tokens=["Miyabi"] * 5)
+        gui.classify_mods([mod], self.settings)
+        self.assertEqual(mod.character, "Jane Doe")
+        stored = json.loads(self.settings.read_text(encoding="utf-8"))
+        self.assertEqual(stored[gui.CHARACTER_OVERRIDES_KEY], {
+            "foo": "Jane Doe", "bar": gui.UNCLASSIFIED, "baz": "Eldreda",
+        })
+        self.assertEqual(stored[gui.HASH_CHARACTERS_KEY],
+                         {"11111111": "Roxy Ifrita Pryce"})
 
 
 if __name__ == "__main__":

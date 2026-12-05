@@ -56,7 +56,7 @@ Window title `ZZMI Mod Manager`, ~`1100x840`; toolbar **刷新** (refresh) + **�
 
 - Preview from `<mod>/preview/`, first sorted `.png/.gif/.ppm/.pgm`, ~360px; otherwise a hint.
 - `状态`, `文件夹`, `角色分类`, `大小`, `文件数`.
-- **服饰/部件切换按键（仅展示）**: any `.ini` `[Key*]`; shows `section`, `key`+`back`, source; `key`+`back` combined; `type`, `condition`, `$var = value` used for merging/eligibility but **not displayed**; `no_*` stripped; arrows `↑↓←→`; arrow entries last; merged by `section+key+type`; entries with no `key`/`back`/`type`/`$var` skipped.
+- **服饰/部件切换按键（仅展示）**: any `.ini` `[Key*]`; shows `section`, `key`+`back`, source; `key`+`back` combined; `type`, `condition`, `$var = value` used for merging/eligibility but **not displayed**; `no_*` (including `no_modifiers`) stripped while `/` and other keys are kept; arrows `↑↓←→`, mouse buttons `Left/Right/Middle` (shown in Chinese); arrow entries last; merged by `section+key+type`; entries with no `key`/`back`/`type`/`$var` skipped.
 - Any `.ini` `[Constants]` `mod_name`, `mod_description`, `mod_version`, `mod_author`; `mod_name` overrides display; description/version/author **not displayed**; INI parse errors ignored.
 
 ### CLI fallback
