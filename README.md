@@ -5,11 +5,13 @@
 独立 Tkinter GUI，用于管理 XXMI Launcher 中的 ZZMI（Zenless Zone Zero）mod。
 GUI 入口 `zzmi_mod_manager_gui.py`，不带参数；另有纯标准库 CLI fallback `zzmi_mod_manager_simple.py`。
 
-GitHub Release exe：[v1.4.0 / Windows x64](https://github.com/Linnp-ui/zzmi-mod-manager/releases/tag/v1.4.0)；本地 `ZZMI Mod Manager.exe`；GitHub asset `ZZMI.Mod.Manager.exe`。
+GitHub Release exe：[v1.5.0 / Windows x64](https://github.com/Linnp-ui/zzmi-mod-manager/releases/tag/v1.5.0)；本地 `ZZMI Mod Manager.exe`；GitHub asset `ZZMI.Mod.Manager.exe`。
+
+v1.5.0 新增：工具栏窗口置顶开关（重启后恢复）；预览图下方「截图为预览图」按钮（截取当前活动窗口，可勾选不再提醒）；列表与详情面板滚动条在窄窗格下不再被遮挡。
 
 ### 运行环境
 
-- Python 3.8+，需要 `tkinter`（本项目在 Python 3.14 测试）；标准库 only，无外部 Python 依赖。
+- Python 3.8+，需要 `tkinter`（本项目在 Python 3.14 测试）；截图预览功能需要 `Pillow`（已打包进 exe；源码运行时需 `pip install pillow`）。
 - 需要安装 XXMI Launcher；`<XXMI Launcher>/ZZMI/Mods` 必须存在。
 - **修改 mod 前请关闭 XXMI Launcher**，避免文件锁导致重命名失败。
 - 若使用可执行文件，**不需要 Python**；仍需 XXMI Launcher `ZZMI\Mods`，仍需关闭 XXMI Launcher。未签名 `.exe` 可能触发 Windows SmartScreen。
@@ -42,7 +44,7 @@ XXMI Launcher 路径自动探测顺序：
 
 ### 使用
 
-窗口标题 `ZZMI Mod Manager`，约 `1100x840`；工具栏 **刷新** / **更新角色分类** / **多选模式** + 搜索框。
+窗口标题 `ZZMI Mod Manager`，约 `1100x840`；工具栏 **刷新** / **更新角色分类** / **多选模式** / **📌 置顶** + 搜索框。置顶状态写入 `settings.json`，重启后恢复。
 
 #### 左侧 Mod 列表
 
@@ -58,6 +60,7 @@ XXMI Launcher 路径自动探测顺序：
 #### 右侧 Mod 信息
 
 - 预览图来自 `<mod>/preview/`，第一个排序后 `.png/.gif/.ppm/.pgm`；约缩放 360px；否则提示。
+- 预览图下方 **📷 截图为预览图**：确认后本窗口隐藏，3 秒内切到目标窗口，截取当前活动窗口保存为 `<mod>/preview/preview.png`；可勾选「以后不再提醒」（写入 `settings.json`）。
 - `状态`, `文件夹`, `角色分类`, `大小`, `文件数`。
 - **服饰/部件切换按键（仅展示）**：任意 `.ini` 的 `[Key*]`；显示 `section`, `key`+`back`, 来源；`key`+`back` 合并；`type`, `condition`, `$var = value` 仅用于合并/是否显示，**不显示**；`no_*`（含 `no_modifiers`）去掉，`/` 等按键保留；方向键 `↑↓←→`、鼠标键 `左键/右键/中键`；方向键条目最后；按 `section+key+type` 合并；无 `key`/`back`/`type`/`$var` 的条目跳过。
 - 任意 `.ini` `[Constants]` `mod_name`, `mod_description`, `mod_version`, `mod_author`；`mod_name` 覆盖显示名；description/version/author **不显示**；INI 解析错误忽略。
@@ -86,19 +89,19 @@ XXMI Launcher 路径自动探测顺序：
 GitHub Releases 能托管 `.exe` asset；**不会**自动把 Python 打包成 exe。`.github/workflows/build.yml` 在 `windows-latest` 构建（`workflow_dispatch` 或 `v*` tag）并上传 `ZZMI-Mod-Manager-Windows` artifact。本地：
 
 ```powershell
-python -m pip install pyinstaller
-python -m PyInstaller --onefile --windowed --name "ZZMI Mod Manager" zzmi_mod_manager_gui.py
+python -m pip install pyinstaller pillow
+python -m PyInstaller --onefile --windowed --name "ZZMI Mod Manager" --hidden-import PIL.ImageGrab zzmi_mod_manager_gui.py
 ```
 
 本环境 uv 管理 Python 时可用 `uvx pyinstaller ...`（PyInstaller 是 build 工具，不是项目运行依赖）。输出 `dist\ZZMI Mod Manager.exe`；`zzmi_mod_manager_simple.py` 打包。`dist/`, `build/`, `*.spec`, `*.exe` gitignore；exe 作为 release asset，不提交。`start_gui_hidden.vbs`（硬编码 `python.exe`+脚本路径）**未包含**进 repo/exe。
 
 ```powershell
-git tag v1.4.0
-git push origin v1.4.0
-gh release create v1.4.0 "dist\ZZMI Mod Manager.exe#Windows x64" --title "ZZMI Mod Manager v1.4.0"
+git tag v1.5.0
+git push origin v1.5.0
+gh release create v1.5.0 "dist\ZZMI Mod Manager.exe#Windows x64" --title "ZZMI Mod Manager v1.5.0" --notes "窗口置顶开关、预览图截图、窄窗格滚动条修复"
 ```
 
-当前 GitHub Release: https://github.com/Linnp-ui/zzmi-mod-manager/releases/tag/v1.4.0
+当前 GitHub Release: https://github.com/Linnp-ui/zzmi-mod-manager/releases/tag/v1.5.0
 asset: `ZZMI.Mod.Manager.exe`（GitHub 把空格改成点）。
 
 ### 注意 / 已知限制
@@ -106,7 +109,7 @@ asset: `ZZMI.Mod.Manager.exe`（GitHub 把空格改成点）。
 - GUI 不带 CLI 参数；无 `zzmi_mod_manager.py`。
 - Windows stdout/stderr UTF-8 `errors='replace'`。
 - UI 中文；字体 `SimSun`。
-- 未签名 exe；v1.4.0 的 CI 打包已验证通过，未在本机运行 exe。
+- 未签名 exe；v1.5.0 已在本机用 PyInstaller 打包并核验 Pillow/ImageGrab 已打入；CI 构建流程同步更新，尚未在 CI 实跑。
 - `backup_mods` 未接按钮；无 restore；`mod_description`/`mod_version`/`mod_author` 解析不显示；`condition`/`type`/`$var` 不显示。
 
 ### 测试
