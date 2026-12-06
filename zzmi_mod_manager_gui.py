@@ -28,14 +28,21 @@ if sys.platform == 'win32':
 
 try:
     import tkinter as tk
-    from tkinter import ttk
+    from tkinter import ttk, messagebox
     TKINTER_AVAILABLE = True
 except ImportError:
     TKINTER_AVAILABLE = False
 
+try:
+    from PIL import ImageGrab
+except ImportError:
+    ImageGrab = None
+
 
 STARTUP_REMINDER_TEXT = "修改 mod 前请关闭 XXMI Launcher，避免文件锁导致重命名失败。"
 REMINDER_SETTINGS_KEY = "show_startup_reminder"
+SCREENSHOT_CONFIRM_SETTINGS_KEY = "show_screenshot_confirm"
+ALWAYS_ON_TOP_SETTINGS_KEY = "always_on_top"
 REMINDER_APP_NAME = "ZZMI Mod Manager"
 APP_USER_MODEL_ID = "ZZMI.ModManager"
 FAVORITE_SETTINGS_KEY = "favorite_mods"
@@ -269,6 +276,39 @@ def set_startup_reminder_enabled(enabled: bool, path_override: Optional[Path] = 
     data = _read_settings(path_override)
     data[REMINDER_SETTINGS_KEY] = bool(enabled)
     _write_settings(path_override, data)
+
+
+def screenshot_confirm_enabled(path_override: Optional[Path] = None) -> bool:
+    try:
+        return _read_settings(path_override).get(SCREENSHOT_CONFIRM_SETTINGS_KEY, True) is not False
+    except Exception:
+        return True
+
+
+def set_screenshot_confirm_enabled(enabled: bool, path_override: Optional[Path] = None) -> None:
+    data = _read_settings(path_override)
+    data[SCREENSHOT_CONFIRM_SETTINGS_KEY] = bool(enabled)
+    _write_settings(path_override, data)
+
+
+def always_on_top_enabled(path_override: Optional[Path] = None) -> bool:
+    try:
+        return _read_settings(path_override).get(ALWAYS_ON_TOP_SETTINGS_KEY, False) is True
+    except Exception:
+        return False
+
+
+def set_always_on_top_enabled(enabled: bool, path_override: Optional[Path] = None) -> None:
+    data = _read_settings(path_override)
+    data[ALWAYS_ON_TOP_SETTINGS_KEY] = bool(enabled)
+    _write_settings(path_override, data)
+
+
+def foreground_window_handle() -> int:
+    """当前前台窗口句柄；非 Windows 返回 0。"""
+    if sys.platform != "win32":
+        return 0
+    return int(ctypes.windll.user32.GetForegroundWindow())
 
 
 def _favorites_from_data(data: dict) -> Set[str]:
@@ -525,6 +565,49 @@ def show_startup_reminder(root: "tk.Tk") -> None:
         return
 
     dialog.wait_window(dialog)
+
+
+def confirm_screenshot(root: "tk.Tk", message: str) -> bool:
+    """截图确认框；勾选不再提醒后直接返回 True，不再弹窗。"""
+    if not screenshot_confirm_enabled():
+        return True
+
+    result = {"ok": False}
+    dialog = tk.Toplevel(root)
+    dialog.title("截图为预览图")
+    dialog.transient(root)
+    dialog.grab_set()
+    dialog.resizable(False, False)
+    dialog.configure(bg=COLORS["bg"])
+
+    tk.Label(dialog, text=message, justify=tk.LEFT, wraplength=360, padx=12, pady=10,
+             font=FONT_BODY, bg=COLORS["bg"], fg=COLORS["text"]).pack(fill=tk.X)
+    dont_remind = tk.BooleanVar(master=dialog, value=False)
+    tk.Checkbutton(dialog, text="以后不再提醒", variable=dont_remind,
+                   font=FONT_BODY, bg=COLORS["bg"], fg=COLORS["text"],
+                   activebackground=COLORS["bg"], selectcolor=COLORS["surface"]
+                   ).pack(anchor=tk.W, padx=12, pady=(0, 8))
+
+    def on_ok():
+        try:
+            if dont_remind.get():
+                set_screenshot_confirm_enabled(False)
+        finally:
+            result["ok"] = True
+            dialog.destroy()
+
+    buttons = ttk.Frame(dialog)
+    buttons.pack(pady=(0, 10))
+    ttk.Button(buttons, text="确定", style="Accent.TButton", command=on_ok).pack(side=tk.LEFT, padx=4)
+    ttk.Button(buttons, text="取消", command=dialog.destroy).pack(side=tk.LEFT, padx=4)
+    dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+
+    dialog.update_idletasks()
+    x = (dialog.winfo_screenwidth() - dialog.winfo_reqwidth()) // 2
+    y = (dialog.winfo_screenheight() - dialog.winfo_reqheight()) // 2
+    dialog.geometry(f"+{x}+{y}")
+    dialog.wait_window(dialog)
+    return result["ok"]
 
 
 _ARROW_NAMES = ("vk_up", "vk_down", "vk_left", "vk_right")
@@ -995,6 +1078,7 @@ class ModManagerGUI:
         self._menu_mods: List[Mod] = []
         self.multi_select = False
         self._prompted_uncertain: Set[str] = set()
+        self.always_on_top = always_on_top_enabled()
 
         # 窗口配置
         self.root.title("ZZMI Mod Manager")
@@ -1006,6 +1090,7 @@ class ModManagerGUI:
 
         # 创建主框架
         self._create_widgets()
+        self._update_always_on_top()
 
         # 初始化数据
         self._refresh_list()
@@ -1033,6 +1118,8 @@ class ModManagerGUI:
         self.multi_select_btn = ttk.Button(toolbar, text="多选模式",
                                            command=self._toggle_multi_select)
         self.multi_select_btn.pack(side=tk.LEFT, padx=2)
+        self.always_on_top_btn = ttk.Button(toolbar, command=self._toggle_always_on_top)
+        self.always_on_top_btn.pack(side=tk.LEFT, padx=2)
 
         ttk.Label(toolbar, text="搜索").pack(side=tk.RIGHT, padx=2)
         self.search_var = tk.StringVar(value="")
@@ -1059,12 +1146,13 @@ class ModManagerGUI:
         self.mod_tree.column("#0", width=330, minwidth=160, stretch=True)
         self.mod_tree.tag_configure("group", background=COLORS["group_bg"],
                                     foreground=COLORS["group_text"], font=FONT_TITLE)
-        self.mod_tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
+        # 先让滚动条占位，列表缩窄时 Treeview（reqwidth 受列宽影响）才不会把它挤出去
         scrollbar = ttk.Scrollbar(list_frame, orient=tk.VERTICAL,
                                   command=self.mod_tree.yview)
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
         self.mod_tree.config(yscrollcommand=scrollbar.set)
+        self.mod_tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
         self.mod_tree.bind("<Button-1>", self._on_left_click)
         self.mod_tree.bind("<<TreeviewSelect>>", self._on_select)
@@ -1089,8 +1177,10 @@ class ModManagerGUI:
         detail_row = ttk.Frame(detail_frame)
         detail_row.pack(fill=tk.X, pady=(0, 8))
 
+        preview_box = ttk.Frame(detail_row)
+        preview_box.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 8))
         self.preview_label = tk.Label(
-            detail_row,
+            preview_box,
             text="无预览图（请在 mod 内创建 preview/ 文件夹并放入 PNG/GIF）",
             font=self.info_font,
             width=PREVIEW_BOX_WIDTH,
@@ -1100,7 +1190,9 @@ class ModManagerGUI:
             justify=tk.CENTER,
             wraplength=PREVIEW_IMAGE_WIDTH - 10,
         )
-        self.preview_label.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 8))
+        self.preview_label.pack(side=tk.TOP)
+        ttk.Button(preview_box, text="📷 截图为预览图",
+                   command=self._on_screenshot_preview).pack(side=tk.BOTTOM, fill=tk.X)
 
         info_frame = ttk.Frame(detail_row)
         info_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
@@ -1120,11 +1212,12 @@ class ModManagerGUI:
             bg=COLORS["surface"], fg=COLORS["text"],
             highlightthickness=1, highlightbackground=COLORS["border"],
         )
-        self.toggle_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        # 先让滚动条占位，详情面板缩窄时 Text 才不会把它挤成 1px
         toggle_scrollbar = ttk.Scrollbar(toggle_frame, orient=tk.VERTICAL,
                                          command=self.toggle_text.yview)
         toggle_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
         self.toggle_text.config(yscrollcommand=toggle_scrollbar.set)
+        self.toggle_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self.toggle_text.insert("1.0", "未检测到切换按键配置")
         self.toggle_text.config(state="disabled")
 
@@ -1344,6 +1437,16 @@ class ModManagerGUI:
         y = (dialog.winfo_screenheight() - dialog.winfo_reqheight()) // 2
         dialog.geometry(f"+{x}+{y}")
 
+    def _update_always_on_top(self):
+        self.root.attributes("-topmost", self.always_on_top)
+        self.always_on_top_btn.config(
+            text="📌 取消置顶" if self.always_on_top else "📌 置顶")
+
+    def _toggle_always_on_top(self):
+        self.always_on_top = not self.always_on_top
+        set_always_on_top_enabled(self.always_on_top)
+        self._update_always_on_top()
+
     def _toggle_multi_select(self):
         self.multi_select = not self.multi_select
         selection = self.mod_tree.selection()
@@ -1372,6 +1475,41 @@ class ModManagerGUI:
             self.root.after(0, lambda: self._accumulate_selection(iid))
             return "break"
         return None
+
+    def _on_screenshot_preview(self):
+        mod = getattr(self, "selected_mod", None)
+        if mod is None:
+            if hasattr(self, "status_var"):
+                self.status_var.set("请先在左侧选择一个 Mod")
+            return
+        target = mod.path / mod.PREVIEW_DIR_NAME / "preview.png"
+        message = ("确定后本窗口将隐藏，3 秒后截取当前活动窗口并保存为该 Mod 的预览图。\n"
+                   "请在这段时间内切换到要截图的窗口。")
+        if target.exists():
+            message += "\n\n已有 preview.png，将被覆盖。"
+        if not confirm_screenshot(self.root, message):
+            return
+        self.root.withdraw()
+        self.root.after(3000, self._save_screenshot, mod, target)
+
+    def _save_screenshot(self, mod, target):
+        error = None
+        try:
+            if ImageGrab is None:
+                raise RuntimeError("未安装 Pillow，无法截图")
+            hwnd = foreground_window_handle()
+            if not hwnd:
+                raise RuntimeError("没有可截图的活动窗口")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            ImageGrab.grab(window=hwnd).save(target)
+        except Exception as e:
+            error = e
+        finally:
+            self.root.deiconify()
+        if error is not None:
+            messagebox.showerror("截图失败", str(error))
+        else:
+            self._update_detail_panel(mod)
 
     def _on_right_click(self, event):
         iid = self.mod_tree.identify_row(event.y)

@@ -81,8 +81,11 @@ class DetailLayoutTest(unittest.TestCase):
             self.assertIsNotNone(basic)
             self.assertIs(title.master, basic.master)
             self.assertIsNot(preview.master, title.master)
-            self.assertEqual(preview.pack_info()["side"], "left")
+            self.assertEqual(preview.master.pack_info()["side"], "left")
             self.assertEqual(title.master.pack_info()["side"], "left")
+            buttons = [w for w in preview.master.winfo_children()
+                       if "Button" in w.winfo_class()]
+            self.assertTrue(any("截图为预览图" in w.cget("text") for w in buttons))
         finally:
             root.destroy()
 
